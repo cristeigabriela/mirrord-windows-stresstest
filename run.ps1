@@ -5,7 +5,7 @@
 .EXAMPLE
     .\run.ps1 -Mirrord C:\path\to\mirrord.exe                     # no cluster (trace-only)
     .\run.ps1 -Version latest -Cluster current                    # latest release, kubectl's current context too
-    .\run.ps1 -Mirrord .\my-build\mirrord.exe -Context kind-mwst -Only child-tree,incoming-steal
+    .\run.ps1 -Mirrord .\my-build\mirrord.exe -Cluster kind -Only child-tree,incoming-steal
 #>
 [CmdletBinding()]
 param(
@@ -60,6 +60,10 @@ if ($Context) {
 } elseif ($Cluster -eq 'current') {
     $arguments += @('--cluster', 'current')
 } elseif ($Cluster -eq 'kind') {
+    # The kind cluster's kubeconfig is its own file (k8s\kind-up.ps1); yours stays untouched.
+    $kindConfig = Join-Path $PSScriptRoot 'k8s\.kind\kubeconfig'
+    if (-not (Test-Path $kindConfig)) { throw 'no kind cluster: run k8s\kind-up.ps1 first' }
+    $env:KUBECONFIG = $kindConfig
     $arguments += @('--context', 'kind-mwst')
 }
 if ($Only)       { $arguments += @('--only') + (Split-List $Only) }

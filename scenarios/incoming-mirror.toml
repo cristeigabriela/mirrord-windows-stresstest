@@ -3,7 +3,7 @@ description = "A local listener mirrors the pod's HTTP port: it sees a copy of t
 paths = ["network", "incoming"]
 modes = ["cluster"]
 hook = "incoming-mirror"
-command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150"]
+command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150", "--deadline-s", "180"]
 timeout_seconds = 240
 
 [expect]

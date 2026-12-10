@@ -19,6 +19,7 @@ KINDS = "pods,jobs,services,configmaps"
 KUBECTL_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 240
 CLEANUP_TIMEOUT_SECONDS = 180
+AGENT_EXIT_TIMEOUT_SECONDS = 180
 POLL_SECONDS = 2
 AUTH_FAILURE_HINTS = ("Unauthorized", "credentials", "token", "gcloud", "auth", "login", "expired")
 
@@ -157,7 +158,7 @@ def cleanup(kubectl: Kubectl, namespace: str, selector: str) -> list[str]:
 
 
 def agent_pods_in_use(kubectl: Kubectl, namespace: str, run: str) -> list[str]:
-    """mirrord agent pods carrying this run's label that are still running."""
+    """mirrord agent pods carrying this run's label that are starting or running."""
     result = kubectl(
         "get",
         "pods",
@@ -176,8 +177,23 @@ def agent_pods_in_use(kubectl: Kubectl, namespace: str, run: str) -> list[str]:
         pod["metadata"]["name"]
         for pod in pods
         if pod["metadata"]["name"].startswith("mirrord-agent")
-        and pod.get("status", {}).get("phase") == "Running"
+        and pod.get("status", {}).get("phase") in ("Pending", "Running")
     ]
+
+
+def wait_for_agents(kubectl: Kubectl, namespace: str, run: str) -> list[str]:
+    """Wait until the previous session's agent is gone; return any still alive at the deadline.
+
+    An agent lives on for a few seconds after its session ends and keeps the target's iptables
+    lock, so the next session's agent would fail with "Another mirrord agent holds the iptables
+    lock of the target container".
+    """
+    deadline = monotonic() + AGENT_EXIT_TIMEOUT_SECONDS
+    alive = agent_pods_in_use(kubectl, namespace, run)
+    while alive and monotonic() < deadline:
+        sleep(POLL_SECONDS)
+        alive = agent_pods_in_use(kubectl, namespace, run)
+    return alive
 
 
 def require_clean(kubectl: Kubectl, namespace: str, selector: str):

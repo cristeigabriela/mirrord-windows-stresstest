@@ -1,6 +1,7 @@
 # The cluster fixture for one run. The harness fills {run}, {namespace} and {deadline_seconds},
 # applies it, and deletes everything labeled mwst-run={run} when the run ends.
 # Every pod has requests, limits and an activeDeadlineSeconds, so nothing outlives a lost run.
+# Images come through Google's Docker Hub mirror, which avoids Docker Hub's anonymous pull limit.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -23,7 +24,7 @@ spec:
   restartPolicy: Never
   containers:
     - name: target
-      image: python:3.13-alpine
+      image: mirror.gcr.io/library/python:3.13-alpine
       env:
         - {name: MWST_RUN, value: "{run}"}
         # Read by the env scenarios: mirrord must bring it into the local process.
@@ -83,7 +84,7 @@ spec:
   restartPolicy: Never
   containers:
     - name: client
-      image: busybox:1.36
+      image: mirror.gcr.io/library/busybox:1.36
       command: [sleep, "{deadline_seconds}"]
       resources:
         requests: {cpu: 10m, memory: 16Mi}

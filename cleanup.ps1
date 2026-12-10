@@ -20,7 +20,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $arguments = @('cleanup')
 if ($Context) { $arguments += @('--context', $Context) }
-elseif ($Cluster -eq 'kind') { $arguments += @('--context', 'kind-mwst') }
+elseif ($Cluster -eq 'kind') {
+    # The kind cluster's kubeconfig is its own file (k8s\kind-up.ps1); yours stays untouched.
+    $env:KUBECONFIG = Join-Path $PSScriptRoot 'k8s\.kind\kubeconfig'
+    $arguments += @('--context', 'kind-mwst')
+}
 else { $arguments += @('--cluster', 'current') }
 if ($Run) { $arguments += @('--run', $Run) }
 uv run --project $PSScriptRoot --locked stresstest @arguments

@@ -6,3 +6,4 @@ probes/rust/target/
 .venv/
 __pycache__/
 *.pyc
+k8s/.kind/

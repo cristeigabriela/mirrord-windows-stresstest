@@ -3,7 +3,7 @@ description = "A local listener steals the pod's HTTP port: a request from anoth
 paths = ["network", "incoming"]
 modes = ["cluster"]
 hook = "incoming-steal"
-command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150"]
+command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150", "--deadline-s", "180"]
 timeout_seconds = 240
 
 [expect]

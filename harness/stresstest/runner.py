@@ -247,10 +247,14 @@ def run_case(
 
     hook = HOOKS.get(scenario.hook) if with_mirrord else None
     ctx = CaseContext(run=run, slug=slug, case_dir=case_dir, values=values, fixture=fixture, kubectl=kubectl)
+    problems: list[str] = []
+    if kubectl and with_mirrord:
+        waited = cluster.wait_for_agents(kubectl, fixture.namespace, run)
+        if waited:
+            problems.append(f"an earlier case's agent was still running: {', '.join(waited)}")
     if hook:
         hook.before(ctx)
 
-    problems: list[str] = []
     stdout_path, stderr_path = case_dir / "stdout.txt", case_dir / "stderr.txt"
     app = Path(command[-len(scenario.command)])
     if app.is_absolute() and not app.exists():

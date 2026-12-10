@@ -1,11 +1,15 @@
 # Runs the stress suite on mirrord's latest release.
 #
 # - Daily: only when a release came out since the last one this workflow tested; otherwise the
-#   `check` job ends with "no new release since <version>" and nothing else runs.
+#   `check` job ends with "No new release since <version>" and nothing else runs.
 # - Manual (workflow_dispatch): always runs, on the latest release or the `version` input.
 #
+# Two tiers, both on GitHub-hosted windows-2025 runners, with no secrets:
+# - trace-only: no cluster; the layer injects and hooks but never connects.
+# - cluster: a one-node cluster inside WSL2 (k8s/kind-up.ps1), with real target pods.
+#
 # The last tested version is an artifact (`tested-version`) of the last run that tested the latest
-# release successfully. A failed run doesn't advance it, so the next day tries the same release again.
+# release with both tiers green. A failed run doesn't advance it, so the next day tries again.
 name: stress
 
 on:
@@ -84,42 +88,86 @@ jobs:
     needs: check
     if: needs.check.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Build the probes
-        shell: pwsh
         run: ./build.ps1
-      - name: Download mirrord ${{ needs.check.outputs.version }} (hash-checked)
+      - name: Download mirrord (hash-checked)
         id: mirrord
-        shell: pwsh
         run: |
-          $exe = ./get-mirrord.ps1 -Version '${{ needs.check.outputs.version }}'
+          $exe = ./get-mirrord.ps1 -Version $env:VERSION
           "path=$exe" >> $env:GITHUB_OUTPUT
       - name: Run the suite (trace-only, MIRRORD_LOG unset and trace)
-        shell: pwsh
+        env:
+          MIRRORD_EXE: ${{ steps.mirrord.outputs.path }}
         run: |
-          ./run.ps1 -Mirrord '${{ steps.mirrord.outputs.path }}' -Mode trace-only -Logs unset,trace `
-            -RequireAll -Label 'ci-trace-only-${{ needs.check.outputs.version }}' -OutputDir runs
+          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Mode trace-only -Logs unset,trace -RequireAll `
+            -Label "ci-trace-only-$env:VERSION" -OutputDir runs
       - name: Upload the summary and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: trace-only-${{ needs.check.outputs.version }}
           path: runs/
           retention-days: 30
 
+  cluster:
+    name: Cluster tier (kind in WSL2)
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: windows-2025
+    # runner-images#14938: about 1-2% of jobs that start WSL2 freeze until the job timeout.
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      WSL_UTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build the probes
+        run: ./build.ps1
+      - name: Start the cluster (kind in WSL2)
+        run: ./k8s/kind-up.ps1 -InstallDir "$env:RUNNER_TEMP\mwst-kind"
+      - name: Download mirrord (hash-checked)
+        id: mirrord
+        run: |
+          $exe = ./get-mirrord.ps1 -Version $env:VERSION
+          "path=$exe" >> $env:GITHUB_OUTPUT
+      - name: Run the suite (cluster mode)
+        env:
+          MIRRORD_EXE: ${{ steps.mirrord.outputs.path }}
+        run: |
+          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -RequireAll `
+            -Label "ci-cluster-$env:VERSION" -OutputDir runs
+      - name: Upload the summary and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cluster-${{ needs.check.outputs.version }}
+          path: runs/
+          retention-days: 30
+
   record:
     name: Remember the tested release
-    needs: [check, trace-only]
+    needs: [check, trace-only, cluster]
     if: needs.check.outputs.run == 'true' && needs.check.outputs.version == needs.check.outputs.latest
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: |
-          mkdir tested && echo "${{ needs.check.outputs.version }}" > tested/version
-      - uses: actions/upload-artifact@v4
+      - env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: mkdir tested && echo "$VERSION" > tested/version
+      - uses: actions/upload-artifact@v7
         with:
           name: tested-version
           path: tested/version
