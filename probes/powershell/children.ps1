@@ -116,7 +116,12 @@ function Test-Pipeline {
 
 function Test-StartProcess {
     $label = 'Start-Process'
-    $child = Start-Process -FilePath cmd -ArgumentList '/c', "exit $StartProcessExitCode" -NoNewWindow -Wait -PassThru
+    # Not -Wait: in Windows PowerShell, a child that exits before the cmdlet opens its handle leaves
+    # a Process object whose ExitCode throws "the process has exited" (seen natively). Holding the
+    # handle right away keeps the exit code readable.
+    $child = Start-Process -FilePath cmd -ArgumentList '/c', "exit $StartProcessExitCode" -NoNewWindow -PassThru
+    $null = $child.Handle
+    if (-not $child.WaitForExit($TimeoutMs)) { throw "Start-Process child still running after $TimeoutMs ms" }
     Assert-Equal $label 'exit code' $StartProcessExitCode $child.ExitCode
 }
 

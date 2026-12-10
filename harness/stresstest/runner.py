@@ -22,7 +22,8 @@ NO_PROXY_ADDRESS = "127.0.0.1:1"
 METRIC_LINE = re.compile(r"^metric ([A-Za-z0-9_]+)=(-?\d+)\s*$", re.MULTILINE)
 VERSION = re.compile(r"\b(\d+\.\d+\.\d+)\b")
 VERSION_TIMEOUT_SECONDS = 60
-CRASH_GLOBS = ("*.report.txt", "mirrord-crash-session_*.zip")
+# One .report.txt per incident; the session .zip bundles them, so it isn't counted again.
+CRASH_REPORT_GLOB = "*.report.txt"
 STRIPPED_ENV_PREFIXES = ("MIRRORD_",)
 STRIPPED_ENV_KEYS = ("RUST_LOG", "RUST_BACKTRACE")
 
@@ -291,7 +292,7 @@ def run_case(
 
     stdout, stderr = read_text(stdout_path), read_text(stderr_path)
     layer_logs = sorted(case_dir.glob("mirrord-layer_*"))
-    crash_reports = sum(len(list(case_dir.rglob(pattern))) for pattern in CRASH_GLOBS)
+    crash_reports = len(list(case_dir.rglob(CRASH_REPORT_GLOB)))
 
     if exit_code is not None and exit_code & 0xFFFFFFFF != scenario.expect.exit_code & 0xFFFFFFFF:
         problems.append(
@@ -305,7 +306,12 @@ def run_case(
         problems.append(
             f"still running {scenario.expect.leftover_grace_seconds:.0f} s after the root exited: {', '.join(leftovers)}"
         )
-    if scenario.expect.crash_reports != ANY and crash_reports != scenario.expect.crash_reports:
+    # Crash reports come from mirrord, so a run without it has none to count.
+    if (
+        with_mirrord
+        and scenario.expect.crash_reports != ANY
+        and crash_reports != scenario.expect.crash_reports
+    ):
         problems.append(f"{crash_reports} crash report(s), expected {scenario.expect.crash_reports}")
     if with_mirrord and not any(log_file.stat().st_size for log_file in layer_logs):
         problems.append("no layer log written (the layer never loaded?)")

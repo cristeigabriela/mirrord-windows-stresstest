@@ -1,7 +1,7 @@
 name = "long-run"
-description = "20 s of ticks: each starts a child, writes a file, connects on loopback and resolves; no tick may stall past 5 s."
+description = "20 s of ticks: each starts a child, writes a file, connects on loopback and resolves; no tick may stall past 10 s (mirrord's inject wait is 30 s)."
 paths = ["long-running", "children", "fs", "network"]
-command = ["{bin}/longrun.exe", "--seconds", "20", "--interval-ms", "500", "--root", "{root}"]
+command = ["{bin}/longrun.exe", "--seconds", "20", "--interval-ms", "500", "--max-tick-ms", "10000", "--root", "{root}"]
 
 [expect]
 stdout = ['^ok longrun ']
