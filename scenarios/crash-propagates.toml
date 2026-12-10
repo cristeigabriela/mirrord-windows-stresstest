@@ -1,5 +1,5 @@
 name = "crash-propagates"
-description = "A child writes through a null pointer under a parent cmd: the access violation must come back as the exit code, with no hang."
+description = "A child writes through a null pointer under a parent cmd: the access violation comes back as the exit code, with one crash report and no hang."
 paths = ["children", "crash-handling"]
 command = ["cmd", "/d", "/c", "{bin}\\crashy.exe"]
 
@@ -7,6 +7,9 @@ command = ["cmd", "/d", "/c", "{bin}\\crashy.exe"]
 # STATUS_ACCESS_VIOLATION, passed up by cmd.
 exit_code = 0xC0000005
 max_seconds = 60
-# mirrord may or may not write a report for a real crash; this scenario checks only that the crash
-# comes back as the exit code and nothing hangs.
-crash_reports = -1
+# A real crash gets exactly one crash report.
+crash_reports = 1
+
+[[known_issue]]
+reason = "under apc and iat, a real crash in a child writes no crash report (load-library writes one)"
+methods = ["apc", "iat"]

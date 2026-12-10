@@ -69,7 +69,7 @@ With a cluster, the suite runs both modes: trace-only, then **cluster mode**, wh
 .\k8s\kind-down.ps1
 ```
 
-This needs WSL2. It's the same setup the CI's cluster tier uses.
+This needs WSL2, and downloads about 500 MB the first time. It's the same script the CI's cluster tier runs. The cluster gets its own kubeconfig (`k8s\.kind\kubeconfig`), so yours stays untouched.
 
 ### Useful options
 
@@ -86,7 +86,7 @@ This needs WSL2. It's the same setup the CI's cluster tier uses.
 | `-KeepCluster` | Leaves the fixture in place for debugging; `.\cleanup.ps1` removes it |
 
 > [!NOTE]
-> **Nothing takes focus.** Every process tree starts on an inactive desktop, inside a job object that ends the whole tree when the case ends. A crash never shows a dialog.
+> **Nothing takes focus.** Every process tree starts on an inactive desktop, inside a job object that ends the whole tree when the case ends. A crash never shows a dialog: Windows' error boxes are off, and `CI=true` keeps mirrord's own crash dialog closed.
 
 [↑ Contents](#contents)
 
@@ -188,7 +188,22 @@ Probes also print **metrics**, lines like `metric spawn_ms_p95=12`. They land in
 | Long-running | `long-run` |
 | Error codes | `last-error`, `exit-codes`, `crash-propagates` |
 
-Scenarios whose name ends in a cluster word (`-remote`, `outgoing-*`, `incoming-*`, `fs-*-rule`, `fs-local-mode`) run only in cluster mode. The rest run in both modes.
+The `fs-remote-*`, `fs-not-found-rule`, `fs-local-mode`, `outgoing-*`, `incoming-*`, `env-remote` and `hostname-remote` scenarios need a pod, so they run only in cluster mode. The rest run in both modes. `uv run stresstest list` shows each one's modes.
+
+### Known issues
+
+Some scenarios fail on mirrord releases today. Each one carries a `known_issue` entry, so it reports as `known ~` and doesn't fail the run:
+
+| Scenario | Known issue |
+|---|---|
+| `python-pipes-strict` | The layer writes an "initializing file logger" line to every injected child's stderr |
+| `powershell-start-job` | That line reaches the job's child PowerShell, which reports it as a failure |
+| `python-pipes`, `node-tree`, `dotnet-spawn`, `powershell-children` (with `-Logs trace`) | With `MIRRORD_LOG` set, the layer writes its log into every piped child's stderr, and each such child stalls about 30 s in `CreateProcess` |
+| `dotnet-spawn` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
+| `python-pool` | `Pool.terminate()` ends its workers, and mirrord files a crash report for each one |
+| `crash-propagates` (apc, iat) | A real crash in a child writes no crash report under these two methods |
+
+When a fix lands, the case reports `FIXED?`. Then remove the entry, so the scenario guards the fix.
 
 [↑ Contents](#contents)
 
@@ -227,7 +242,25 @@ To remove what a crashed run left: `.\cleanup.ps1 -Cluster current -Run <run id>
 - **Manual (`Run workflow`):** it always runs, on the latest release or the `version` you enter. `simulate_schedule` takes the daily path instead.
 - **The last tested version** is an artifact, `tested-version`, on the last run that tested the latest release successfully. A failed run doesn't update it, so the next day tries the same release again.
 
-<!-- CI-TIERS -->
+Two tiers run side by side, both on GitHub-hosted `windows-2025` runners, with no secrets and no self-hosted runner:
+
+| Tier | What runs | Covers |
+|---|---|---|
+| **Trace-only** | Every scenario that needs no pod, with `MIRRORD_LOG` unset and set to trace | Injection, startup, every hook's local path, child processes, piped stdio, exit codes, crashes |
+| **Cluster** | Every scenario in cluster mode, against a one-node cluster inside WSL2 (`k8s\kind-up.ps1`) | The above against a real agent, plus remote files, outgoing TCP and UDP, remote DNS, incoming steal and mirror, remote env and hostname |
+
+The `record` job saves the tested version only when both tiers pass.
+
+<details>
+<summary>Why the cluster runs inside WSL2, and what didn't fit</summary>
+
+- **Docker on the Windows runners runs Windows containers only,** and mirrord's agent is a Linux container. So kind, k3d and minikube's Docker driver can't run there.
+- **WSL2 works on `windows-2025`,** which has nested virtualization. The `kindest/node` image is imported as a WSL2 distro (with [oci-to-wsl](https://github.com/tg123/oci-to-wsl)), boots systemd and runs `kubeadm`. This is the route [kubernetes-client/csharp](https://github.com/kubernetes-client/csharp/blob/master/.github/workflows/buildtest.yaml) uses. It takes about 2 minutes.
+- **A Linux job with kind plus a tunnel to the Windows job** needs a tunnel account and token (ngrok, Tailscale) or a best-effort free service. It would also expose the API server to the internet during the run.
+- **Self-hosted runners** are out: this repo is public.
+- **A known runner bug** ([runner-images#14938](https://github.com/actions/runner-images/issues/14938)) freezes about 1-2% of jobs that start WSL2. The job timeout bounds it; rerun the job if it hits.
+
+</details>
 
 > [!NOTE]
 > GitHub turns off scheduled workflows in a public repo after 60 days without activity. Turn it back on from the Actions tab.

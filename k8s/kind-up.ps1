@@ -66,15 +66,14 @@ files:
 if ($LASTEXITCODE -ne 0) { throw "oci-to-wsl failed with exit code $LASTEXITCODE" }
 Write-Host "imported $Image as $Distro in $([int]$watch.Elapsed.TotalSeconds) s"
 
-# Restart the distro so systemd takes effect, then keep it alive: WSL stops a distro when its last
-# session ends. The keep-alive runs with no window, and its PID is saved for kind-down.ps1.
+# Restart the distro so systemd takes effect, then keep it alive: WSL stops a distro a few seconds
+# after its last session ends. Start-Process (shell execute) detaches the keep-alive from this
+# script, so it outlives the script and, in CI, the step that ran it. With a child started through
+# UseShellExecute=false instead, the API server went away seconds after the CI step ended. The
+# window is hidden, and the PID is saved for kind-down.ps1.
 wsl --terminate $Distro | Out-Null
-$keepAlive = New-Object System.Diagnostics.ProcessStartInfo
-$keepAlive.FileName = 'wsl.exe'
-$keepAlive.Arguments = "-d $Distro -u root -- sleep infinity"
-$keepAlive.UseShellExecute = $false
-$keepAlive.CreateNoWindow = $true
-$process = [System.Diagnostics.Process]::Start($keepAlive)
+$process = Start-Process -FilePath 'wsl.exe' -ArgumentList '-d', $Distro, '-u', 'root', '--', 'sleep', 'infinity' `
+    -WindowStyle Hidden -PassThru
 $process.Id | Set-Content -Encoding ascii (Join-Path $state 'keepalive.pid')
 
 wsl -d $Distro -u root -- bash /usr/local/bin/bootstrap-kind.sh

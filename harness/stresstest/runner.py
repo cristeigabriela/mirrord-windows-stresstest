@@ -226,6 +226,9 @@ def run_case(
         env |= {
             "MIRRORD_CHECK_VERSION": "false",
             "MIRRORD_PROGRESS_MODE": "off",
+            # mirrord shows a crash dialog unless it sees a CI. On the inactive desktop nobody can
+            # close it, so its mirrord.exe would outlive every case that writes a crash report.
+            "CI": "true",
             # Layer logs and crash reports land next to the case's other output.
             "MIRRORD_LAYER_LOG_PATH": str(case_dir),
         }
