@@ -1,0 +1,13 @@
+name = "nonzero-exit-reports"
+description = "60 short children exit normally with codes 0-6, 8 at a time: none of them is a crash, so mirrord files no crash report."
+paths = ["children", "crash-handling", "exit-codes"]
+command = ["{bin}/burst.exe", "--count", "60", "--parallel", "8"]
+
+[expect]
+stdout = ['^ok burst count=60\s*$']
+max_seconds = 90
+crash_reports = 0
+
+[[known_issue]]
+reason = "under apc and iat, children that exit normally with a non-zero code are reported as 'terminated unexpectedly', one crash report each"
+methods = ["apc", "iat"]

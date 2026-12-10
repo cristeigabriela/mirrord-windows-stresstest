@@ -5,6 +5,9 @@ command = ["{powershell}", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", 
 requires = ["powershell"]
 
 [expect]
+# Children here exit with non-zero codes on purpose. Whether mirrord files crash reports for
+# them is nonzero-exit-reports' job; the probe itself checks every exit code.
+crash_reports = -1
 stdout = ['^ok powershell-children']
 max_seconds = 180
 

@@ -1,8 +1,8 @@
 name = "fs-remote-read"
-description = "Read files that exist only on the pod: content, a directory listing, metadata, and 32 threads reading at once."
+description = "Read files that exist only on the pod: content, metadata, and 32 threads reading at once (listing is fs-remote-list)."
 paths = ["fs", "concurrency"]
 modes = ["cluster"]
-command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/ro", "--run", "{run}", "--expect", "remote"]
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/ro", "--run", "{run}", "--expect", "remote", "--skip-list"]
 timeout_seconds = 240
 
 [expect]

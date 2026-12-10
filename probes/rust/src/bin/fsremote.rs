@@ -1,4 +1,4 @@
-//! fsremote --dir <path> --run <id> --expect <remote|local|absent> [--write]
+//! fsremote --dir <path> --run <id> --expect <remote|local|absent> [--write] [--skip-list]
 //!
 //! Presses on: mirrord's file routing in cluster mode. `<path>` is a rooted path such as
 //! `/mwst/<id>`: Windows resolves it on the current drive, and mirrord drops the drive and
@@ -7,7 +7,8 @@
 //!
 //! With `remote` or `local`:
 //! - `marker.txt` holds exactly `<expect>:<id>` (a trailing newline is allowed)
-//! - `list/` holds exactly `a.txt b.txt c.txt`
+//! - `list/` holds exactly `a.txt b.txt c.txt` (left out with `--skip-list`, so a broken
+//!   directory listing doesn't hide the checks after it; the harness runs it on its own)
 //! - the metadata length of `marker.txt` matches its content
 //! - 32 threads x 20 reads in parallel all return the same content
 //! - with `--write`: write `written.txt` = `written:<id>`, read it back, rename it to
@@ -24,6 +25,12 @@ use mwst_probes::{fail, ok, setup_error, start};
 
 const READERS: usize = 32;
 const READS_PER_READER: usize = 20;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Listing {
+    Check,
+    Skip,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -84,14 +91,7 @@ fn check_absent(dir: &str) {
     expect_not_found("list", &list, listing);
 }
 
-fn check_present(dir: &str, run: &str, side: &str, write: bool) {
-    let marker = join(dir, "marker.txt");
-    let content = read_text(&marker);
-    let expected = format!("{side}:{run}");
-    if content.trim_end_matches(['\r', '\n']) != expected {
-        fail(format!("{marker} holds {content:?}, expected {expected:?}"));
-    }
-
+fn check_listing(dir: &str) {
     let list = join(dir, "list");
     let names: BTreeSet<String> = fs::read_dir(&list)
         .unwrap_or_else(|error| fail(format!("list {list}: {error}")))
@@ -105,6 +105,19 @@ fn check_present(dir: &str, run: &str, side: &str, write: bool) {
         fail(format!(
             "{list} lists {names:?}, expected {expected_names:?}"
         ));
+    }
+}
+
+fn check_present(dir: &str, run: &str, side: &str, listing: Listing, write: bool) {
+    let marker = join(dir, "marker.txt");
+    let content = read_text(&marker);
+    let expected = format!("{side}:{run}");
+    if content.trim_end_matches(['\r', '\n']) != expected {
+        fail(format!("{marker} holds {content:?}, expected {expected:?}"));
+    }
+
+    if listing == Listing::Check {
+        check_listing(dir);
     }
 
     let length = fs::metadata(&marker)
@@ -181,12 +194,17 @@ fn main() {
     let run: String = args.required("--run");
     let side_name: String = args.required("--expect");
     let write = args.flag("--write");
+    let listing = if args.flag("--skip-list") {
+        Listing::Skip
+    } else {
+        Listing::Check
+    };
     args.finish();
 
     match Side::parse(&side_name) {
         Side::Absent if write => setup_error("--write is not allowed with --expect absent"),
         Side::Absent => check_absent(&dir),
-        Side::Remote | Side::Local => check_present(&dir, &run, &side_name, write),
+        Side::Remote | Side::Local => check_present(&dir, &run, &side_name, listing, write),
     }
     ok(format!("side={side_name}"));
 }

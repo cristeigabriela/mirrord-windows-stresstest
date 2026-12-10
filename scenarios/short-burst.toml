@@ -4,5 +4,8 @@ paths = ["children", "short-processes"]
 command = ["{bin}/burst.exe", "--count", "60", "--parallel", "8"]
 
 [expect]
+# Children here exit with non-zero codes on purpose. Whether mirrord files crash reports for
+# them is nonzero-exit-reports' job; the probe itself checks every exit code.
+crash_reports = -1
 stdout = ['^ok burst count=60\s*$']
 max_seconds = 90

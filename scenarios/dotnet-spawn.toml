@@ -5,6 +5,9 @@ command = ["{bin}/Spawn.exe", "--root", "{root}", "--tolerate-layer-banner"]
 requires = ["dotnet-spawn"]
 
 [expect]
+# Children here exit with non-zero codes on purpose. Whether mirrord files crash reports for
+# them is nonzero-exit-reports' job; the probe itself checks every exit code.
+crash_reports = -1
 stdout = ['^ok dotnet-spawn']
 max_seconds = 120
 
@@ -16,7 +19,3 @@ network = { incoming = "off", outgoing = { ignore_localhost = true } }
 reason = "with MIRRORD_LOG set, the layer writes its log into every piped child's stderr, and each such child stalls ~30 s in CreateProcess"
 link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
 logs = ["trace"]
-
-[[known_issue]]
-reason = "under apc and iat, children that exit normally with a non-zero code (cmd /c exit N, in parallel) are reported as 'terminated unexpectedly', one crash report each"
-methods = ["apc", "iat"]

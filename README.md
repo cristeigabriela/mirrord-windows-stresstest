@@ -178,15 +178,15 @@ Probes also print **metrics**, lines like `metric spawn_ms_p95=12`. They land in
 | Path | Scenarios |
 |---|---|
 | Injection and startup | `smoke-cmd`, `child-tree`, `suspended-child`, every other scenario under all three methods |
-| Child processes | `child-tree`, `short-burst`, `stress-mix`, `exit-codes`, `crash-propagates`, `spawner-envblock`, `spawner-bigenv`, `outgoing-from-child` |
-| Piped stdio and runtimes | `python-pipes`, `python-pipes-strict`, `python-pool`, `node-tree`, `dotnet-spawn`, `powershell-children` |
-| File system | `fs-local`, `fs-remote-read`, `fs-remote-write`, `fs-not-found-rule`, `fs-local-mode` |
+| Child processes | `child-tree`, `short-burst`, `stress-mix`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports`, `spawner-envblock`, `spawner-bigenv`, `outgoing-from-child` |
+| Piped stdio and runtimes | `python-pipes`, `python-pipes-strict`, `python-pool`, `node-tree`, `dotnet-spawn`, `powershell-children`, `powershell-start-job` |
+| File system | `fs-local`, `fs-remote-read`, `fs-remote-list`, `fs-remote-write`, `fs-not-found-rule`, `fs-local-mode` |
 | Network and DNS | `net-local`, `dns-loop`, `outgoing-by-name`, `outgoing-by-ip`, `outgoing-from-child` |
 | Incoming | `incoming-steal`, `incoming-mirror` |
 | Environment and hostname | `env-inherit`, `env-remote`, `hostname-remote`, `spawner-envblock` |
 | Concurrency | `stress-mix`, `thread-churn`, `net-local`, `fs-local`, `fs-remote-read` |
 | Long-running | `long-run` |
-| Error codes | `last-error`, `exit-codes`, `crash-propagates` |
+| Error codes and crashes | `last-error`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports` |
 
 The `fs-remote-*`, `fs-not-found-rule`, `fs-local-mode`, `outgoing-*`, `incoming-*`, `env-remote` and `hostname-remote` scenarios need a pod, so they run only in cluster mode. The rest run in both modes. `uv run stresstest list` shows each one's modes.
 
@@ -199,7 +199,8 @@ Some scenarios fail on mirrord releases today. Each one carries a `known_issue` 
 | `python-pipes-strict` | The layer writes an "initializing file logger" line to every injected child's stderr |
 | `powershell-start-job` | That line reaches the job's child PowerShell, which reports it as a failure |
 | `python-pipes`, `node-tree`, `dotnet-spawn`, `powershell-children` (with `-Logs trace`) | With `MIRRORD_LOG` set, the layer writes its log into every piped child's stderr, and each such child stalls about 30 s in `CreateProcess` |
-| `dotnet-spawn` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
+| `nonzero-exit-reports` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
+| `fs-remote-list` | Listing a folder that exists only on the pod fails with "The system cannot find the path specified" |
 | `python-pool` | `Pool.terminate()` ends its workers, and mirrord files a crash report for each one |
 | `crash-propagates` (apc, iat) | A real crash in a child writes no crash report under these two methods |
 

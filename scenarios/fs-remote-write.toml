@@ -3,7 +3,7 @@ description = "Write, read back and rename a file in a read_write folder: it mus
 paths = ["fs"]
 modes = ["cluster"]
 hook = "remote-write"
-command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/rw/{case}", "--run", "{run}", "--expect", "remote", "--write"]
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/rw/{case}", "--run", "{run}", "--expect", "remote", "--write", "--skip-list"]
 timeout_seconds = 240
 
 [expect]
