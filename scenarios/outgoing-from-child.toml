@@ -1,0 +1,10 @@
+name = "outgoing-from-child"
+description = "The same remote DNS and TCP echo from a grandchild (cmd, then the probe): children get their own session."
+paths = ["network", "dns", "children"]
+modes = ["cluster"]
+command = ["cmd", "/d", "/c", "{bin}\\net.exe", "--mode", "remote", "--tcp", "{service}:7001", "--resolve", "{service}"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok net mode=remote']
+max_seconds = 150

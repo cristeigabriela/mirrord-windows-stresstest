@@ -1,0 +1,14 @@
+name = "incoming-steal"
+description = "A local listener steals the pod's HTTP port: a request from another pod must be answered by this machine."
+paths = ["network", "incoming"]
+modes = ["cluster"]
+hook = "incoming-steal"
+command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok incoming marker=']
+max_seconds = 200
+
+[mirrord.feature.network.incoming]
+mode = "steal"

@@ -1,0 +1,15 @@
+name = "fs-not-found-rule"
+description = "A not_found pattern hides a folder that exists on the pod: opening and listing it must fail with not found."
+paths = ["fs", "fs-rules"]
+modes = ["cluster"]
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/ro", "--run", "{run}", "--expect", "absent"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fsremote side=absent']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_only = ["^/mwst/{run}(/|$)"]
+not_found = ["^/mwst/{run}/ro(/|$)"]

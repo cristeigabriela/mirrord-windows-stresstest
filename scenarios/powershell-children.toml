@@ -1,0 +1,9 @@
+name = "powershell-children"
+description = "Windows PowerShell: the call operator, a pipeline into a native exe, Start-Process, a redirected Process and Start-Job."
+paths = ["children", "stdio-pipes", "runtimes"]
+command = ["{powershell}", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "{probes}/powershell/children.ps1", "-TolerateLayerBanner"]
+requires = ["powershell"]
+
+[expect]
+stdout = ['^ok powershell-children']
+max_seconds = 180

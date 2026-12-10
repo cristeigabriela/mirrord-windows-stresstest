@@ -1,0 +1,11 @@
+name = "env-inherit"
+description = "A local variable reaches the app and its children (itself again, and cmd's %VAR%) through the CreateProcess hook."
+paths = ["env", "children"]
+command = ["{bin}/envcheck.exe", "--expect", "MWST_LOCAL_ENV=local:{run}", "--child"]
+
+[env]
+MWST_LOCAL_ENV = "local:{run}"
+
+[expect]
+stdout = ['^ok envcheck']
+max_seconds = 60

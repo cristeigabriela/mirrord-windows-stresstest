@@ -1,0 +1,15 @@
+name = "fs-remote-write"
+description = "Write, read back and rename a file in a read_write folder: it must land on the pod and not on this machine."
+paths = ["fs"]
+modes = ["cluster"]
+hook = "remote-write"
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/rw/{case}", "--run", "{run}", "--expect", "remote", "--write"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fsremote side=remote']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_write = ["^/mwst/{run}/rw(/|$)"]

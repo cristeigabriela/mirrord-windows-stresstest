@@ -1,0 +1,8 @@
+name = "spawner-bigenv"
+description = "The same .NET-shaped spawn with a ~30,000-unit explicit environment block."
+paths = ["children", "env"]
+command = ["{bin}/spawner.exe", "--mode", "bigenv"]
+
+[expect]
+stdout = ['^ok spawner mode=bigenv']
+max_seconds = 60

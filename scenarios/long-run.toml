@@ -1,0 +1,12 @@
+name = "long-run"
+description = "20 s of ticks: each starts a child, writes a file, connects on loopback and resolves; no tick may stall past 5 s."
+paths = ["long-running", "children", "fs", "network"]
+command = ["{bin}/longrun.exe", "--seconds", "20", "--interval-ms", "500", "--root", "{root}"]
+
+[expect]
+stdout = ['^ok longrun ']
+max_seconds = 90
+
+[mirrord.feature]
+fs = { mode = "local" }
+network = { incoming = "off", outgoing = { ignore_localhost = true } }

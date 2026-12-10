@@ -1,0 +1,8 @@
+name = "spawner-envblock"
+description = "CreateProcessW the .NET way (no application name, bare command line) with an explicit environment block."
+paths = ["children", "env"]
+command = ["{bin}/spawner.exe", "--mode", "envblock"]
+
+[expect]
+stdout = ['^ok spawner mode=envblock']
+max_seconds = 60

@@ -1,0 +1,14 @@
+name = "python-pipes"
+description = "Python starts python, cmd, PowerShell and a native exe with stdout and stderr piped; output exact, Popen fast, asyncio and stdin pipes too."
+paths = ["children", "stdio-pipes", "runtimes"]
+command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--tolerate-layer-banner"]
+requires = ["python"]
+
+[expect]
+stdout = ['^ok pipes']
+max_seconds = 120
+
+[[known_issue]]
+reason = "with MIRRORD_LOG set, a child started with piped stderr stalls ~30 s at startup (layer writes from DllMain into the pipe)"
+link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
+logs = ["trace"]

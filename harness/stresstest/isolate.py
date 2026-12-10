@@ -101,7 +101,10 @@ class IsolatedProcess:
         desktop_name = f"mwst-{uuid4()}"
         no_desktop_flags = 0
         desktop = win32service.CreateDesktop(
-            desktop_name, no_desktop_flags, win32con.DESKTOP_CREATEWINDOW, DEFAULT_SECURITY,
+            desktop_name,
+            no_desktop_flags,
+            win32con.DESKTOP_CREATEWINDOW,
+            DEFAULT_SECURITY,
         )
         self._cleanup.callback(desktop.CloseDesktop)
 
@@ -117,18 +120,33 @@ class IsolatedProcess:
         inheritable.bInheritHandle = True
         share = win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE
         stdout = win32file.CreateFile(
-            str(self.stdout_path), win32con.GENERIC_WRITE, share, inheritable,
-            win32con.CREATE_ALWAYS, win32con.FILE_ATTRIBUTE_NORMAL, NO_TEMPLATE,
+            str(self.stdout_path),
+            win32con.GENERIC_WRITE,
+            share,
+            inheritable,
+            win32con.CREATE_ALWAYS,
+            win32con.FILE_ATTRIBUTE_NORMAL,
+            NO_TEMPLATE,
         )
         self._cleanup.callback(stdout.Close)
         stderr = win32file.CreateFile(
-            str(self.stderr_path), win32con.GENERIC_WRITE, share, inheritable,
-            win32con.CREATE_ALWAYS, win32con.FILE_ATTRIBUTE_NORMAL, NO_TEMPLATE,
+            str(self.stderr_path),
+            win32con.GENERIC_WRITE,
+            share,
+            inheritable,
+            win32con.CREATE_ALWAYS,
+            win32con.FILE_ATTRIBUTE_NORMAL,
+            NO_TEMPLATE,
         )
         self._cleanup.callback(stderr.Close)
         stdin = win32file.CreateFile(
-            "NUL", win32con.GENERIC_READ, win32con.FILE_SHARE_READ, inheritable,
-            win32con.OPEN_EXISTING, win32con.FILE_ATTRIBUTE_NORMAL, NO_TEMPLATE,
+            "NUL",
+            win32con.GENERIC_READ,
+            win32con.FILE_SHARE_READ,
+            inheritable,
+            win32con.OPEN_EXISTING,
+            win32con.FILE_ATTRIBUTE_NORMAL,
+            NO_TEMPLATE,
         )
         self._cleanup.callback(stdin.Close)
 
@@ -140,12 +158,21 @@ class IsolatedProcess:
         startup.hStdError = stderr
 
         # Resume only after the job owns the root, so it owns every future descendant too.
-        creation_flags = win32con.CREATE_SUSPENDED | win32con.CREATE_NO_WINDOW | win32con.CREATE_UNICODE_ENVIRONMENT
+        creation_flags = (
+            win32con.CREATE_SUSPENDED | win32con.CREATE_NO_WINDOW | win32con.CREATE_UNICODE_ENVIRONMENT
+        )
         inherit_handles = True
         try:
             process, thread, pid, _ = win32process.CreateProcess(
-                None, subprocess.list2cmdline(self.command), DEFAULT_SECURITY, DEFAULT_SECURITY,
-                inherit_handles, creation_flags, self.env, str(self.cwd), startup,
+                None,
+                subprocess.list2cmdline(self.command),
+                DEFAULT_SECURITY,
+                DEFAULT_SECURITY,
+                inherit_handles,
+                creation_flags,
+                self.env,
+                str(self.cwd),
+                startup,
             )
         except Win32Error as error:
             raise IsolatedLaunchError(self.command[0], error.strerror) from error

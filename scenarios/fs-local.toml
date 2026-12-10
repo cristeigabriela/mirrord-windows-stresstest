@@ -1,0 +1,12 @@
+name = "fs-local"
+description = "Local file system round trip: dirs, files from 0 B to 4 MB, append, truncate, rename, copy, listing, delete-on-close, 16 writer threads."
+paths = ["fs"]
+command = ["{bin}/fsops.exe", "--root", "{root}"]
+
+[expect]
+stdout = ['^ok fsops ']
+max_seconds = 60
+
+# The case folder is a local path; keep the whole run local so the cluster mode tests the same thing.
+[mirrord.feature.fs]
+mode = "local"

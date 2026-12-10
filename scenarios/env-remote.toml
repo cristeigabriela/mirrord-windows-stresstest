@@ -1,0 +1,10 @@
+name = "env-remote"
+description = "The pod's environment variable reaches the app and its children."
+paths = ["env", "children"]
+modes = ["cluster"]
+command = ["{bin}/envcheck.exe", "--expect", "MWST_REMOTE_ENV=remote:{run}", "--child"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok envcheck']
+max_seconds = 150

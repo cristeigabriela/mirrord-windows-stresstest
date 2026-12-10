@@ -1,0 +1,8 @@
+name = "thread-churn"
+description = "20 waves of 64 threads created and joined: thread attach and detach in the layer, over and over."
+paths = ["concurrency"]
+command = ["{bin}/threads.exe", "--waves", "20", "--per-wave", "64"]
+
+[expect]
+stdout = ['^ok threads total=1280\s*$']
+max_seconds = 60

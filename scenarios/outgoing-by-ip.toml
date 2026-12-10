@@ -1,0 +1,10 @@
+name = "outgoing-by-ip"
+description = "TCP and UDP echo to the pod's own IP, which only routes from inside the cluster."
+paths = ["network", "concurrency"]
+modes = ["cluster"]
+command = ["{bin}/net.exe", "--mode", "remote", "--tcp", "{pod_ip}:7001", "--udp", "{pod_ip}:7002"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok net mode=remote']
+max_seconds = 150

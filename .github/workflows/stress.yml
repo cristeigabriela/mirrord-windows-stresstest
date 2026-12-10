@@ -1,0 +1,126 @@
+# Runs the stress suite on mirrord's latest release.
+#
+# - Daily: only when a release came out since the last one this workflow tested; otherwise the
+#   `check` job ends with "no new release since <version>" and nothing else runs.
+# - Manual (workflow_dispatch): always runs, on the latest release or the `version` input.
+#
+# The last tested version is an artifact (`tested-version`) of the last run that tested the latest
+# release successfully. A failed run doesn't advance it, so the next day tries the same release again.
+name: stress
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "mirrord release to test (empty: the latest)"
+        required: false
+        default: ""
+      simulate_schedule:
+        description: "Take the daily path: skip when the latest release was already tested"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: stress-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: New release?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.decide.outputs.version }}
+      latest: ${{ steps.decide.outputs.latest }}
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Decide what to test
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          SIMULATE_SCHEDULE: ${{ inputs.simulate_schedule }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/metalbear-co/mirrord/releases/latest --jq .tag_name)
+          version="${INPUT_VERSION:-$latest}"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$SIMULATE_SCHEDULE" != "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run: testing mirrord $version (manual runs never skip)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The newest successful run that left a tested-version artifact holds the last tested release.
+          tested=""
+          for id in $(gh run list -R "$REPO" --workflow stress.yml --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$id" -R "$REPO" -n tested-version -D tested 2>/dev/null; then
+              tested=$(cat tested/version)
+              break
+            fi
+          done
+
+          if [ "$tested" = "$latest" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No new release since $tested: nothing to test today." >> "$GITHUB_STEP_SUMMARY"
+            echo "no new release since $tested"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "New release: $latest (last tested: ${tested:-none}). Testing it." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  trace-only:
+    name: Trace-only tier (no cluster)
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the probes
+        shell: pwsh
+        run: ./build.ps1
+      - name: Download mirrord ${{ needs.check.outputs.version }} (hash-checked)
+        id: mirrord
+        shell: pwsh
+        run: |
+          $exe = ./get-mirrord.ps1 -Version '${{ needs.check.outputs.version }}'
+          "path=$exe" >> $env:GITHUB_OUTPUT
+      - name: Run the suite (trace-only, MIRRORD_LOG unset and trace)
+        shell: pwsh
+        run: |
+          ./run.ps1 -Mirrord '${{ steps.mirrord.outputs.path }}' -Mode trace-only -Logs unset,trace `
+            -RequireAll -Label 'ci-trace-only-${{ needs.check.outputs.version }}' -OutputDir runs
+      - name: Upload the summary and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trace-only-${{ needs.check.outputs.version }}
+          path: runs/
+          retention-days: 30
+
+  record:
+    name: Remember the tested release
+    needs: [check, trace-only]
+    if: needs.check.outputs.run == 'true' && needs.check.outputs.version == needs.check.outputs.latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir tested && echo "${{ needs.check.outputs.version }}" > tested/version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-version
+          path: tested/version
+          retention-days: 90

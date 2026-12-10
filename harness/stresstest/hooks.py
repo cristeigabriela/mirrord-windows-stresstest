@@ -1,0 +1,124 @@
+"""Named steps a scenario can ask for with `hook = "<name>"`: work before, during and after a case.
+
+Each hook gets the case's context. `after` returns problems (empty means the hook's checks passed).
+"""
+
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from time import monotonic, sleep
+
+from .cluster import Fixture, Kubectl, pod_exec
+
+LISTENING_LINE = "listening port="
+TRIGGER_TIMEOUT_SECONDS = 120
+TRIGGER_INTERVAL_SECONDS = 1
+
+
+@dataclass
+class CaseContext:
+    run: str
+    slug: str
+    case_dir: Path
+    values: dict[str, str]
+    fixture: Fixture | None = None
+    kubectl: Kubectl | None = None
+    notes: list[str] = field(default_factory=list)
+    _thread: threading.Thread | None = None
+    _stop: threading.Event = field(default_factory=threading.Event)
+
+
+class Hook:
+    def before(self, ctx: CaseContext):
+        pass
+
+    def during(self, ctx: CaseContext, stdout: Path):
+        pass
+
+    def stop(self, ctx: CaseContext):
+        ctx._stop.set()
+        if ctx._thread:
+            ctx._thread.join(timeout=TRIGGER_TIMEOUT_SECONDS)
+
+    def after(self, ctx: CaseContext) -> list[str]:
+        return []
+
+
+class IncomingTraffic(Hook):
+    """Once the probe listens, the client pod sends requests to the target pod until the probe exits.
+
+    `expect_stolen`: steal mode, so some answer must be the probe's own (`stolen:<marker>`).
+    Otherwise mirror mode: the pod keeps answering, and the probe only sees a copy.
+    """
+
+    def __init__(self, expect_stolen: bool):
+        self.expect_stolen = expect_stolen
+
+    def during(self, ctx: CaseContext, stdout: Path):
+        def trigger():
+            deadline = monotonic() + TRIGGER_TIMEOUT_SECONDS
+            while not ctx._stop.is_set() and monotonic() < deadline:
+                text = stdout.read_text(encoding="utf-8", errors="replace") if stdout.exists() else ""
+                if LISTENING_LINE in text:
+                    break
+                sleep(0.2)
+            while not ctx._stop.is_set() and monotonic() < deadline:
+                url = f"http://{ctx.fixture.target_ip}:18080/{ctx.values['marker']}"
+                result = pod_exec(ctx.kubectl, ctx.fixture, ctx.fixture.client_pod, f"wget -qO- -T 3 {url}")
+                answer = (result.stdout or result.stderr).strip().replace("\n", " ")
+                ctx.notes.append(answer)
+                ctx._stop.wait(TRIGGER_INTERVAL_SECONDS)
+
+        ctx._thread = threading.Thread(target=trigger, name="incoming-trigger", daemon=True)
+        ctx._thread.start()
+
+    def after(self, ctx: CaseContext) -> list[str]:
+        marker = ctx.values["marker"]
+        stolen = [n for n in ctx.notes if f"stolen:{marker}" in n]
+        from_pod = [n for n in ctx.notes if f"pod:{ctx.run}" in n]
+        if not ctx.notes:
+            return ["the client pod sent no request (the probe never printed its listening line?)"]
+        if self.expect_stolen and not stolen:
+            return [f"steal: no answer came from the local probe; answers seen: {ctx.notes[-3:]}"]
+        if not self.expect_stolen and not from_pod:
+            return [f"mirror: the pod stopped answering its own traffic; answers seen: {ctx.notes[-3:]}"]
+        return []
+
+
+class RemoteWrite(Hook):
+    """Seeds the case's own directory on the pod, then checks where the probe's write landed."""
+
+    def _pod_dir(self, ctx: CaseContext) -> str:
+        return f"/mwst/{ctx.run}/rw/{ctx.slug}"
+
+    def before(self, ctx: CaseContext):
+        d = self._pod_dir(ctx)
+        script = (
+            f"mkdir -p {d}/list && printf 'remote:{ctx.run}' > {d}/marker.txt && "
+            f"for f in a b c; do printf $f > {d}/list/$f.txt; done"
+        )
+        result = pod_exec(ctx.kubectl, ctx.fixture, ctx.fixture.target_pod, script)
+        if result.returncode != 0:
+            ctx.notes.append(f"seeding {d} failed: {result.stderr.strip()}")
+
+    def after(self, ctx: CaseContext) -> list[str]:
+        problems = [n for n in ctx.notes if n.startswith("seeding")]
+        d = self._pod_dir(ctx)
+        result = pod_exec(ctx.kubectl, ctx.fixture, ctx.fixture.target_pod, f"cat {d}/renamed.txt")
+        expected = f"written:{ctx.run}"
+        if result.stdout.strip() != expected:
+            problems.append(
+                f"the pod's {d}/renamed.txt holds {result.stdout.strip()!r}, expected {expected!r}"
+            )
+        # The rooted path resolves on the case directory's drive; nothing may land there.
+        local = Path(ctx.case_dir.drive + "\\") / "mwst" / ctx.run / "rw" / ctx.slug / "renamed.txt"
+        if local.exists():
+            problems.append(f"the write also landed locally at {local}")
+        return problems
+
+
+HOOKS: dict[str, Hook] = {
+    "incoming-steal": IncomingTraffic(expect_stolen=True),
+    "incoming-mirror": IncomingTraffic(expect_stolen=False),
+    "remote-write": RemoteWrite(),
+}

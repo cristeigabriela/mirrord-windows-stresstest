@@ -1,0 +1,12 @@
+name = "crash-propagates"
+description = "A child writes through a null pointer under a parent cmd: the access violation must come back as the exit code, with no hang."
+paths = ["children", "crash-handling"]
+command = ["cmd", "/d", "/c", "{bin}\\crashy.exe"]
+
+[expect]
+# STATUS_ACCESS_VIOLATION, passed up by cmd.
+exit_code = 0xC0000005
+max_seconds = 60
+# mirrord may or may not write a report for a real crash; this scenario checks only that the crash
+# comes back as the exit code and nothing hangs.
+crash_reports = -1

@@ -45,7 +45,10 @@ class KubectlError(StressTestError):
 
 class ClusterAuthError(StressTestError):
     def __init__(self, context: str, stderr: str):
-        super().__init__(f"kubectl can't reach context {context!r}; log in again: {stderr.strip()}")
+        super().__init__(
+            f"kubectl can't log in to context {context!r}; the login has likely expired. "
+            f"Run `gcloud auth login` (or your cluster's login), then rerun. kubectl said: {stderr.strip()}"
+        )
         self.context = context
         self.stderr = stderr
 

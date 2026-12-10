@@ -1,0 +1,14 @@
+name = "incoming-mirror"
+description = "A local listener mirrors the pod's HTTP port: it sees a copy of the request while the pod keeps answering."
+paths = ["network", "incoming"]
+modes = ["cluster"]
+hook = "incoming-mirror"
+command = ["{bin}/incoming.exe", "--port", "18080", "--marker", "{marker}", "--timeout-s", "150"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok incoming marker=']
+max_seconds = 200
+
+[mirrord.feature.network.incoming]
+mode = "mirror"

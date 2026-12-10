@@ -1,0 +1,90 @@
+# The cluster fixture for one run. The harness fills {run}, {namespace} and {deadline_seconds},
+# applies it, and deletes everything labeled mwst-run={run} when the run ends.
+# Every pod has requests, limits and an activeDeadlineSeconds, so nothing outlives a lost run.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mwst-{run}-server
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}"}
+data:
+  server.py: |
+{server_py}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-target
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-role: target}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  containers:
+    - name: target
+      image: python:3.13-alpine
+      env:
+        - {name: MWST_RUN, value: "{run}"}
+        # Read by the env scenarios: mirrord must bring it into the local process.
+        - {name: MWST_REMOTE_ENV, value: "remote:{run}"}
+      # Files the fs scenarios read: they exist only on the pod, so a read that finds them
+      # went remote. `rw` is where the write scenarios write.
+      command:
+        - sh
+        - -c
+        - |
+          set -e
+          for side in ro rw; do
+            mkdir -p /mwst/{run}/$side/list
+            printf 'remote:{run}' > /mwst/{run}/$side/marker.txt
+            for f in a b c; do printf "$f" > /mwst/{run}/$side/list/$f.txt; done
+          done
+          exec python -u /srv/server.py
+      ports:
+        - {name: http, containerPort: 18080}
+        - {name: echo-tcp, containerPort: 7001}
+        - {name: echo-udp, containerPort: 7002, protocol: UDP}
+      readinessProbe:
+        tcpSocket: {port: 7001}
+        periodSeconds: 2
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      volumeMounts:
+        - {name: server, mountPath: /srv}
+  volumes:
+    - name: server
+      configMap: {name: mwst-{run}-server}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mwst-{run}
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}"}
+spec:
+  selector: {mwst-run: "{run}", mwst-role: target}
+  ports:
+    - {name: http, port: 18080, targetPort: 18080}
+    - {name: echo-tcp, port: 7001, targetPort: 7001}
+    - {name: echo-udp, port: 7002, targetPort: 7002, protocol: UDP}
+---
+# Sends traffic to the target for the incoming (steal and mirror) scenarios.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-client
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-role: client}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  containers:
+    - name: client
+      image: busybox:1.36
+      command: [sleep, "{deadline_seconds}"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}

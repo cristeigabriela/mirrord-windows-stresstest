@@ -1,0 +1,13 @@
+name = "fs-local-mode"
+description = "With fs mode local nothing reaches the pod: the pod-only folder must not be found."
+paths = ["fs", "fs-rules"]
+modes = ["cluster"]
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/ro", "--run", "{run}", "--expect", "absent"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fsremote side=absent']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "local"

@@ -1,0 +1,12 @@
+name = "last-error"
+description = "Hooked calls keep the caller's last error: missing proc, missing exe, bad socket, refused connect."
+paths = ["hooks"]
+command = ["{bin}/lasterr.exe"]
+
+[expect]
+stdout = ['^ok lasterr checks=4']
+max_seconds = 60
+
+[mirrord.feature.network]
+incoming = "off"
+outgoing = { ignore_localhost = true }

@@ -1,0 +1,11 @@
+name = "suspended-child"
+description = "A child created suspended must not run before ResumeThread, ResumeThread returns 1, and the child runs exactly once."
+paths = ["children", "injection"]
+command = ["{bin}/suspended.exe", "--marker", "{root}\\suspended-marker.txt"]
+
+[expect]
+stdout = ['^ok suspended']
+max_seconds = 60
+
+[mirrord.feature.fs]
+mode = "local"

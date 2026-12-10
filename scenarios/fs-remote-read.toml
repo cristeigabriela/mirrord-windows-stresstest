@@ -1,0 +1,15 @@
+name = "fs-remote-read"
+description = "Read files that exist only on the pod: content, a directory listing, metadata, and 32 threads reading at once."
+paths = ["fs", "concurrency"]
+modes = ["cluster"]
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/ro", "--run", "{run}", "--expect", "remote"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fsremote side=remote']
+max_seconds = 150
+
+# Only this run's folder is remote; everything else (the probe's own image, system DLLs) stays local.
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_only = ["^/mwst/{run}(/|$)"]

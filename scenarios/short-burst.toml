@@ -1,0 +1,8 @@
+name = "short-burst"
+description = "60 children that exit at once, 8 at a time, each with its own exit code: presses on the layer-init race."
+paths = ["children", "short-processes"]
+command = ["{bin}/burst.exe", "--count", "60", "--parallel", "8"]
+
+[expect]
+stdout = ['^ok burst count=60\s*$']
+max_seconds = 90

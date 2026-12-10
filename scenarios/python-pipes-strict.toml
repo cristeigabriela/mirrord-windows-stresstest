@@ -1,0 +1,13 @@
+name = "python-pipes-strict"
+description = "The same piped children, but a child's stderr must hold exactly what the child wrote: mirrord may add nothing."
+paths = ["stdio-pipes"]
+command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--runs", "1"]
+requires = ["python"]
+
+[expect]
+stdout = ['^ok pipes']
+max_seconds = 120
+
+[[known_issue]]
+reason = "the layer writes an 'initializing file logger' line to every injected child's stderr"
+link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"

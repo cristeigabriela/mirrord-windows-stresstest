@@ -1,0 +1,13 @@
+name = "net-local"
+description = "Loopback TCP echo with 32 clients, UDP echo, a non-blocking connect, a refused connect's error code, and resolving localhost."
+paths = ["network", "concurrency"]
+command = ["{bin}/net.exe", "--mode", "local"]
+
+[expect]
+stdout = ['^ok net ']
+max_seconds = 60
+
+# In cluster mode, keep loopback traffic on this machine and don't mirror the probe's listeners.
+[mirrord.feature.network]
+incoming = "off"
+outgoing = { ignore_localhost = true }

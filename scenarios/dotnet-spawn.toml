@@ -1,0 +1,13 @@
+name = "dotnet-spawn"
+description = "A .NET Framework app: Process.Start plain, redirected, with env, bare name and 32 in parallel, plus loopback TCP and a file round trip."
+paths = ["children", "stdio-pipes", "runtimes", "fs", "network"]
+command = ["{bin}/Spawn.exe", "--root", "{root}", "--tolerate-layer-banner"]
+requires = ["dotnet-spawn"]
+
+[expect]
+stdout = ['^ok dotnet-spawn']
+max_seconds = 120
+
+[mirrord.feature]
+fs = { mode = "local" }
+network = { incoming = "off", outgoing = { ignore_localhost = true } }

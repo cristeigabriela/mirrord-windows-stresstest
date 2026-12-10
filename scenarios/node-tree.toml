@@ -1,0 +1,13 @@
+name = "node-tree"
+description = "The npm-on-Windows shape (node, cmd, node, ...) with piped stdio, plus exec, execFile, spawnSync, fork with IPC and 16 concurrent spawns."
+paths = ["children", "stdio-pipes", "runtimes"]
+command = ["{node}", "{probes}/node/tree.js", "--tolerate-layer-banner"]
+requires = ["node"]
+
+[expect]
+stdout = ['^ok node-tree']
+max_seconds = 120
+
+[mirrord.feature.network]
+incoming = "off"
+outgoing = { ignore_localhost = true }

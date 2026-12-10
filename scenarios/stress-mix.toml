@@ -1,0 +1,8 @@
+name = "stress-mix"
+description = "64 threads while 16 children start, nested 2 deep, with very short and cmd leaves mixed in."
+paths = ["children", "concurrency", "short-processes"]
+command = ["{bin}/stress.exe", "64", "16", "2"]
+
+[expect]
+stdout = ['^ok stress threads=64 children=16 depth=2\s*$']
+max_seconds = 120

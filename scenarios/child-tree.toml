@@ -1,0 +1,8 @@
+name = "child-tree"
+description = "A process tree 3 deep and 3 wide (40 processes), rotating three spawn styles; every node exits 0."
+paths = ["children", "injection"]
+command = ["{bin}/tree.exe", "--depth", "3", "--fanout", "3"]
+
+[expect]
+stdout = ['^ok tree nodes=40\s*$']
+max_seconds = 90

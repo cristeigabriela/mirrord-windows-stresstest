@@ -1,0 +1,13 @@
+name = "outgoing-by-name"
+description = "Resolve the pod's service and the API server's name remotely, then TCP and UDP echo through the service name, 16 clients at once."
+paths = ["network", "dns", "concurrency"]
+modes = ["cluster"]
+command = [
+  "{bin}/net.exe", "--mode", "remote", "--tcp", "{service}:7001", "--udp", "{service}:7002",
+  "--resolve", "{service}", "--resolve", "kubernetes.default.svc.cluster.local",
+]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok net mode=remote']
+max_seconds = 150

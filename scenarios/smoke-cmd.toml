@@ -1,0 +1,10 @@
+name = "smoke-cmd"
+description = "cmd starts a nested cmd that echoes a line: the smallest injection and child path."
+paths = ["injection", "children"]
+command = ["cmd", "/d", "/c", "cmd", "/d", "/c", "echo", "mwst-smoke-{run}"]
+timeout_seconds = 120
+
+[expect]
+exit_code = 0
+stdout = ['^mwst-smoke-\w+\s*$']
+max_seconds = 60

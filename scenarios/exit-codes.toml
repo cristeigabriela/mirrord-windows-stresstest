@@ -1,0 +1,8 @@
+name = "exit-codes"
+description = "The app's exit code (42, passed up from a child) must come out of mirrord unchanged."
+paths = ["children", "exit-codes"]
+command = ["{bin}/exitcode.exe", "--code", "42", "--via-child"]
+
+[expect]
+exit_code = 42
+max_seconds = 60

@@ -1,0 +1,9 @@
+name = "python-pool"
+description = "multiprocessing (spawn) and ProcessPoolExecutor: python.exe re-spawned with inherited handles."
+paths = ["children", "runtimes"]
+command = ["{python}", "{probes}/python/pool.py"]
+requires = ["python"]
+
+[expect]
+stdout = ['^ok pool']
+max_seconds = 120

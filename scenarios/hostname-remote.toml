@@ -1,0 +1,10 @@
+name = "hostname-remote"
+description = "gethostname, eight times, returns the pod's name (longer than Windows' 15-character NetBIOS limit)."
+paths = ["hostname"]
+modes = ["cluster"]
+command = ["{bin}/hostname.exe", "--expect", "{pod}", "--repeat", "8"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok hostname']
+max_seconds = 150

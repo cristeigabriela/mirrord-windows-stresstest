@@ -1,0 +1,186 @@
+"""The cluster fixture: one target pod, a service and a client pod per run, in one namespace only.
+
+Everything the run creates carries the label `mwst-run=<run id>`, mirrord's agent included (through
+`agent.labels`). Cleanup deletes by that label, then checks nothing with it is left.
+"""
+
+import json
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from time import monotonic, sleep
+
+from .errors import ClusterAuthError, ClusterLeftoversError, KubectlError
+
+NAMESPACE = "gabriela-debug"
+RUN_LABEL = "mwst-run"
+MANAGED_BY = "app.kubernetes.io/managed-by=mwst"
+KINDS = "pods,jobs,services,configmaps"
+KUBECTL_TIMEOUT_SECONDS = 120
+READY_TIMEOUT_SECONDS = 240
+CLEANUP_TIMEOUT_SECONDS = 180
+POLL_SECONDS = 2
+AUTH_FAILURE_HINTS = ("Unauthorized", "credentials", "token", "gcloud", "auth", "login", "expired")
+
+
+@dataclass
+class Fixture:
+    run: str
+    namespace: str
+    target_pod: str
+    client_pod: str
+    service: str
+    service_fqdn: str
+    target_ip: str
+
+
+class Kubectl:
+    def __init__(self, context: str, log: Path):
+        self.context = context
+        self.log = log
+
+    def __call__(
+        self,
+        *args: str,
+        check: bool = True,
+        timeout: float = KUBECTL_TIMEOUT_SECONDS,
+        stdin: str | None = None,
+    ) -> subprocess.CompletedProcess:
+        command = ["kubectl", "--context", self.context, *args]
+        result = subprocess.run(
+            command,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
+        )
+        with self.log.open("a", encoding="utf-8") as log:
+            log.write(
+                f"$ kubectl {' '.join(args)}\n[exit {result.returncode}]\n{result.stdout}{result.stderr}\n"
+            )
+        if check and result.returncode != 0:
+            raise KubectlError(list(args), result.returncode, result.stderr)
+        return result
+
+
+def check_access(kubectl: Kubectl, namespace: str):
+    """Fail early, with a login hint, when the context can't be reached or used."""
+    result = kubectl("auth", "can-i", "create", "pods", "-n", namespace, check=False)
+    if result.returncode != 0 and result.stdout.strip() != "no":
+        if any(hint.lower() in result.stderr.lower() for hint in AUTH_FAILURE_HINTS):
+            raise ClusterAuthError(kubectl.context, result.stderr)
+        raise KubectlError(["auth", "can-i", "create", "pods"], result.returncode, result.stderr)
+
+
+def ensure_namespace(kubectl: Kubectl, namespace: str):
+    if kubectl("get", "namespace", namespace, check=False).returncode == 0:
+        return
+    kubectl("create", "namespace", namespace)
+
+
+def render_fixture(repo: Path, run: str, namespace: str, deadline_seconds: int) -> str:
+    server = (repo / "k8s" / "server.py").read_text(encoding="utf-8")
+    server_block = "\n".join(f"    {line}" if line else "" for line in server.splitlines())
+    text = (repo / "k8s" / "fixture.yaml").read_text(encoding="utf-8")
+    return (
+        text.replace("{server_py}", server_block)
+        .replace("{run}", run)
+        .replace("{namespace}", namespace)
+        .replace("{deadline_seconds}", str(deadline_seconds))
+    )
+
+
+def create_fixture(kubectl: Kubectl, repo: Path, run: str, namespace: str, deadline_seconds: int) -> Fixture:
+    manifest = render_fixture(repo, run, namespace, deadline_seconds)
+    kubectl("apply", "-f", "-", stdin=manifest)
+    target = f"mwst-{run}-target"
+    client = f"mwst-{run}-client"
+    for pod in (target, client):
+        kubectl(
+            "wait",
+            "-n",
+            namespace,
+            "--for=condition=Ready",
+            f"pod/{pod}",
+            f"--timeout={READY_TIMEOUT_SECONDS}s",
+            timeout=READY_TIMEOUT_SECONDS + 30,
+        )
+    ip = kubectl("get", "pod", target, "-n", namespace, "-o", "jsonpath={.status.podIP}").stdout.strip()
+    service = f"mwst-{run}"
+    return Fixture(
+        run=run,
+        namespace=namespace,
+        target_pod=target,
+        client_pod=client,
+        service=service,
+        service_fqdn=f"{service}.{namespace}.svc.cluster.local",
+        target_ip=ip,
+    )
+
+
+def pod_exec(
+    kubectl: Kubectl, fixture: Fixture, pod: str, script: str, timeout: float = 30
+) -> subprocess.CompletedProcess:
+    return kubectl(
+        "exec", "-n", fixture.namespace, pod, "--", "sh", "-c", script, check=False, timeout=timeout
+    )
+
+
+def run_objects(kubectl: Kubectl, namespace: str, selector: str) -> list[str]:
+    result = kubectl("get", KINDS, "-n", namespace, "-l", selector, "-o", "name", check=False)
+    return [line for line in result.stdout.splitlines() if line.strip()]
+
+
+def cleanup(kubectl: Kubectl, namespace: str, selector: str) -> list[str]:
+    """Delete every object matching `selector`, wait until they're gone, and return any left."""
+    kubectl(
+        "delete",
+        KINDS,
+        "-n",
+        namespace,
+        "-l",
+        selector,
+        "--ignore-not-found",
+        "--wait=false",
+        check=False,
+    )
+    deadline = monotonic() + CLEANUP_TIMEOUT_SECONDS
+    left = run_objects(kubectl, namespace, selector)
+    while left and monotonic() < deadline:
+        sleep(POLL_SECONDS)
+        left = run_objects(kubectl, namespace, selector)
+    return left
+
+
+def agent_pods_in_use(kubectl: Kubectl, namespace: str, run: str) -> list[str]:
+    """mirrord agent pods carrying this run's label that are still running."""
+    result = kubectl(
+        "get",
+        "pods",
+        "-n",
+        namespace,
+        "-l",
+        f"{RUN_LABEL}={run}",
+        "-o",
+        "json",
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    pods = json.loads(result.stdout or "{}").get("items", [])
+    return [
+        pod["metadata"]["name"]
+        for pod in pods
+        if pod["metadata"]["name"].startswith("mirrord-agent")
+        and pod.get("status", {}).get("phase") == "Running"
+    ]
+
+
+def require_clean(kubectl: Kubectl, namespace: str, selector: str):
+    left = cleanup(kubectl, namespace, selector)
+    if left:
+        raise ClusterLeftoversError(namespace, left)
