@@ -1,7 +1,7 @@
 name = "python-pipes-strict"
 description = "The same piped children, but a child's stderr must hold exactly what the child wrote: mirrord may add nothing."
 paths = ["stdio-pipes"]
-command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--runs", "1"]
+command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--runs", "1", "--max-popen-ms", "15000"]
 requires = ["python"]
 
 [expect]

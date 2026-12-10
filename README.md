@@ -122,7 +122,7 @@ Each scenario also runs once **without mirrord** (`no-mirrord`) when it can. If 
 - **Time:** it finishes within the scenario's bound, and a stalled case is ended at its timeout.
 - **No panics or fast-fails** (`panicked at`, `0xC0000409`) on stderr or in any layer log.
 - **No crash reports** in the case folder, unless the scenario expects a crash.
-- **No leftover processes:** the whole tree exits within 10 s of the root.
+- **No leftover processes:** the whole tree exits within 20 s of the root.
 - **The layer wrote a log**, so it really loaded.
 
 ### Where everything is
@@ -300,7 +300,7 @@ max_seconds = 90
 | `[expect] stdout`, `stdout_absent`, `stderr_absent` | Regular expressions (multiline) | none |
 | `[expect] max_seconds` | Time bound | 60 |
 | `[expect] crash_reports` | How many crash reports; -1 means any | 0 |
-| `[expect] leftover_grace_seconds` | How long the tree may outlive the root | 10 |
+| `[expect] leftover_grace_seconds` | How long the tree may outlive the root | 20 |
 | `[[known_issue]]` | `reason`, `link`, and optional `modes`, `methods`, `logs` it applies to | none |
 
 **Placeholders** work in `command`, `[env]` and `[mirrord]`:

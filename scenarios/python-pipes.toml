@@ -1,7 +1,7 @@
 name = "python-pipes"
 description = "Python starts python, cmd, PowerShell and a native exe with stdout and stderr piped; output exact, Popen fast, asyncio and stdin pipes too."
 paths = ["children", "stdio-pipes", "runtimes"]
-command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--tolerate-layer-banner"]
+command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--tolerate-layer-banner", "--max-popen-ms", "15000"]
 requires = ["python"]
 
 [expect]

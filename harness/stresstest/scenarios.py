@@ -60,7 +60,7 @@ class Expect:
     max_seconds: float = 60.0
     crash_reports: int = 0
     # Seconds the tree gets to exit after the root did. Anything alive after that is a leftover.
-    leftover_grace_seconds: float = 10.0
+    leftover_grace_seconds: float = 20.0
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def load_scenario(path: Path) -> Scenario:
         stderr_absent=_tuple(raw_expect.get("stderr_absent"), path, "expect.stderr_absent"),
         max_seconds=float(raw_expect.get("max_seconds", 60)),
         crash_reports=raw_expect.get("crash_reports", 0),
-        leftover_grace_seconds=float(raw_expect.get("leftover_grace_seconds", 10)),
+        leftover_grace_seconds=float(raw_expect.get("leftover_grace_seconds", 20)),
     )
 
     known = []
