@@ -1,0 +1,12 @@
+name = "powershell-start-job"
+description = "Start-Job runs a child powershell.exe and reads its stderr as the job's error channel; the job must complete."
+paths = ["children", "stdio-pipes", "runtimes"]
+command = ["{powershell}", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "{probes}/powershell/children.ps1", "--tolerate-layer-banner", "--steps", "job"]
+requires = ["powershell"]
+
+[expect]
+stdout = ['^ok powershell-children ']
+max_seconds = 120
+
+[[known_issue]]
+reason = "the layer's 'initializing file logger' stderr line reaches the job's child powershell, which reports it as a failure (PSRemotingTransportException)"

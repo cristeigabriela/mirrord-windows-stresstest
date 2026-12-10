@@ -1,7 +1,7 @@
 name = "powershell-children"
-description = "Windows PowerShell: the call operator, a pipeline into a native exe, Start-Process, a redirected Process and Start-Job."
+description = "Windows PowerShell: the call operator, a pipeline into a native exe, Start-Process and a redirected Process."
 paths = ["children", "stdio-pipes", "runtimes"]
-command = ["{powershell}", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "{probes}/powershell/children.ps1", "-TolerateLayerBanner"]
+command = ["{powershell}", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "{probes}/powershell/children.ps1", "--tolerate-layer-banner", "--steps", "call,pipeline,start-process,process"]
 requires = ["powershell"]
 
 [expect]

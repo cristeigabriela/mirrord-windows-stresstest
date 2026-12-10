@@ -27,11 +27,14 @@ $LayerBannerLine = '^mirrord-layer initializing file logger for process '
 
 $TimeoutMs = 60000
 $TolerateBanner = $false
+$OnlySteps = @()
 $index = 0
 while ($index -lt $args.Count) {
     switch ($args[$index]) {
         '--timeout-ms' { $index++; $TimeoutMs = [int]$args[$index] }
         '--tolerate-layer-banner' { $TolerateBanner = $true }
+        # Comma-separated step names (call, pipeline, start-process, process, job); default all.
+        '--steps' { $index++; $OnlySteps = @($args[$index] -split ',') }
         # Accepted like every probe's; this one writes nothing.
         '--root' { $index++ }
         default {
@@ -161,6 +164,15 @@ $steps = [ordered]@{
     'start-process' = { Test-StartProcess }
     'process' = { Test-DiagnosticsProcess }
     'job' = { Test-Job }
+}
+if ($OnlySteps.Count -gt 0) {
+    foreach ($name in @($steps.Keys)) {
+        if ($OnlySteps -notcontains $name) { $steps.Remove($name) }
+    }
+    if ($steps.Count -ne $OnlySteps.Count) {
+        [Console]::Error.WriteLine("FAIL ${Probe}: setup: unknown step in --steps $($OnlySteps -join ',')")
+        exit $ExitSetupError
+    }
 }
 foreach ($step in $steps.GetEnumerator()) {
     try {

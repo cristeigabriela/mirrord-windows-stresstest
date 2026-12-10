@@ -5,5 +5,8 @@ command = ["{python}", "{probes}/python/pool.py"]
 requires = ["python"]
 
 [expect]
-stdout = ['^ok pool']
+stdout = ['^ok python-pool ']
 max_seconds = 120
+
+[[known_issue]]
+reason = "Pool.terminate() ends its workers (exit 0x00010000); mirrord files a crash report per worker and a mirrord.exe outlives the tree"

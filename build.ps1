@@ -22,7 +22,7 @@ Get-ChildItem (Join-Path $rust 'target\release\*.exe') | Copy-Item -Destination 
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (Test-Path $csc) {
-    & $csc -nologo -optimize+ "-out:$(Join-Path $bin 'Spawn.exe')" (Join-Path $PSScriptRoot 'probes\dotnet\Spawn.cs')
+    & $csc -nologo -langversion:5 -optimize+ "-out:$(Join-Path $bin 'Spawn.exe')" (Join-Path $PSScriptRoot 'probes\dotnet\Spawn.cs')
     if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
 } else {
     Write-Warning "csc.exe not found at $csc; the dotnet-spawn scenario will be skipped"

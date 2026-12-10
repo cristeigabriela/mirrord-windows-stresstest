@@ -5,7 +5,7 @@ command = ["{python}", "{probes}/python/pipes.py", "--bin", "{bin}", "--runs", "
 requires = ["python"]
 
 [expect]
-stdout = ['^ok pipes']
+stdout = ['^ok python-pipes ']
 max_seconds = 120
 
 [[known_issue]]

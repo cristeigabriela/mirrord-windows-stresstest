@@ -252,6 +252,22 @@ def run_case(
 
     problems: list[str] = []
     stdout_path, stderr_path = case_dir / "stdout.txt", case_dir / "stderr.txt"
+    app = Path(command[-len(scenario.command)])
+    if app.is_absolute() and not app.exists():
+        # A missing probe is a broken setup, not a mirrord result; say so and keep the run going.
+        result = CaseResult(
+            id=f"{scenario.name}/{slug}",
+            scenario=scenario.name,
+            mode=mode,
+            method=method,
+            log=log,
+            repeat=repeat,
+            status=Status.FAIL,
+            problems=[f"{app} doesn't exist (run build.ps1?)"],
+            dir=str(case_dir.relative_to(settings.out_dir)),
+        )
+        reporter.case(result)
+        return result
     with IsolatedProcess(command, env, case_dir, stdout_path, stderr_path) as proc:
         if hook:
             hook.during(ctx, stdout_path)
