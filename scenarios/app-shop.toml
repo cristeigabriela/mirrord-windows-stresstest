@@ -1,0 +1,25 @@
+name = "app-shop"
+description = "A .NET web API on Redis, Postgres and the Firestore emulator, configured by the pod's env: every endpoint, then 8 parallel mixed-load requests."
+paths = ["network", "dns", "outgoing", "env", "fs", "children", "runtimes", "concurrency"]
+modes = ["cluster"]
+tier = "app"
+requires = ["dotnet-app"]
+# The driver starts the app as its child and calls it over loopback. 32 and 45 are the lengths of
+# the sample API key and token in k8s/app-fixture.yaml. File.Exists on the token is only reported
+# here; app-shop-file-exists asserts it.
+command = [
+  "{python}", "{probes}/python/app_driver.py", "--app", "{app_exe}", "--root", "{root}",
+  "--tag", "{marker}", "--api-key-length", "32", "--token-length", "45", "--expect-remote",
+  "--token-exists", "unchecked",
+]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok app-driver ']
+# About 35-40 s on a shared GKE cluster with 3.296.0, agent start included.
+max_seconds = 150
+
+[mirrord.feature.network]
+incoming = { mode = "off" }
+# The driver's own calls to the app must stay on this machine.
+outgoing = { ignore_localhost = true }

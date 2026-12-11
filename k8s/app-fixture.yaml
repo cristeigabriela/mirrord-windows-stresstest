@@ -1,0 +1,269 @@
+# The app tier's fixture: three backends and a target for shop-api (apps/shop-api). The harness
+# fills {run}, {namespace} and {deadline_seconds}, applies it, waits until every pod labeled
+# mwst-tier=app is Ready, and deletes everything labeled mwst-run={run} when the run ends.
+#
+# | Object            | What it is                                                          |
+# |-------------------|---------------------------------------------------------------------|
+# | mwst-{run}-cache  | Redis (pod and service, 6379)                                       |
+# | mwst-{run}-db     | Postgres (pod and service, 5432)                                    |
+# | mwst-{run}-docs   | The Firestore emulator (pod and service, 8080, gRPC over HTTP/2)    |
+# | mwst-{run}-shop   | The target: a stand-in for a deployed shop-api (pod and service, 80) |
+# | mwst-{run}-sample | Sample secret values for the target's env and token file            |
+#
+# Memory limits: cache 64Mi + db 192Mi + docs 384Mi + shop 64Mi = 704Mi (requests: 352Mi).
+# Every pod has requests, limits and an activeDeadlineSeconds, so nothing outlives a lost run.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mwst-{run}-sample
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app}
+type: Opaque
+# SAMPLE DATA, not credentials: fixed strings the driver checks by length (32 and 45).
+stringData:
+  db-password: sample-db-password
+  api-key: sample-api-key-not-a-real-secret
+  token: sample-token-not-a-real-credential-0123456789
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-cache
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app, mwst-app: cache}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  containers:
+    - name: cache
+      image: mirror.gcr.io/library/redis:7.4-alpine
+      # In memory only; the cap keeps Redis well under the container's limit.
+      args: ["--save", "", "--appendonly", "no", "--maxmemory", "32mb"]
+      ports:
+        - {name: redis, containerPort: 6379}
+      readinessProbe:
+        exec: {command: [redis-cli, ping]}
+        periodSeconds: 2
+      resources:
+        requests: {cpu: 20m, memory: 16Mi}
+        limits: {cpu: 200m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mwst-{run}-cache
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app}
+spec:
+  selector: {mwst-run: "{run}", mwst-app: cache}
+  ports:
+    - {name: redis, port: 6379, targetPort: 6379}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-db
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app, mwst-app: db}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  containers:
+    - name: db
+      image: mirror.gcr.io/library/postgres:16-alpine
+      env:
+        - {name: POSTGRES_USER, value: shop}
+        - {name: POSTGRES_DB, value: shop}
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: mwst-{run}-sample, key: db-password}}
+      # Throwaway data: small buffers, and no flushing to disk. max_connections leaves room for
+      # the app's pool (40) plus the bursts' extra connections.
+      args:
+        - -c
+        - shared_buffers=16MB
+        - -c
+        - max_connections=80
+        - -c
+        - fsync=off
+        - -c
+        - synchronous_commit=off
+        - -c
+        - full_page_writes=off
+      ports:
+        - {name: postgres, containerPort: 5432}
+      # Over TCP on purpose: during first-start initialization, Postgres listens on its Unix
+      # socket only, so this turns true only once the real server accepts connections.
+      readinessProbe:
+        exec: {command: [pg_isready, -h, 127.0.0.1, -U, shop, -d, shop]}
+        periodSeconds: 2
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 192Mi}
+      volumeMounts:
+        - {name: data, mountPath: /var/lib/postgresql/data}
+  volumes:
+    - name: data
+      emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mwst-{run}-db
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app}
+spec:
+  selector: {mwst-run: "{run}", mwst-app: db}
+  ports:
+    - {name: postgres, port: 5432, targetPort: 5432}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-docs
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app, mwst-app: docs}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  # The emulator is a single jar from the Google Cloud SDK. The SDK's own emulators image is over
+  # 1 GB, so this fetches the pinned jar (72 MB, SHA-256 checked) and runs it on a small JRE.
+  # The versions come from https://dl.google.com/dl/cloudsdk/channels/rapid/components-2.json
+  # (component cloud-firestore-emulator); this build needs Java 25.
+  initContainers:
+    - name: fetch
+      image: mirror.gcr.io/library/eclipse-temurin:25-jre-alpine
+      command:
+        - sh
+        - -c
+        - |
+          set -e
+          cd /emulator
+          wget -q -O emulator.tar.gz https://dl.google.com/dl/cloudsdk/channels/rapid/components/google-cloud-sdk-cloud-firestore-emulator-20261030071842.tar.gz
+          echo "f92f5fc07cc2d7e1f1e11045ee2b3908d3401c45aaed2ea6bd50b0a9898b6f3b  emulator.tar.gz" | sha256sum -c -
+          tar xzf emulator.tar.gz
+          mv platform/cloud-firestore-emulator/cloud-firestore-emulator.jar .
+          rm -rf emulator.tar.gz platform
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: 500m, memory: 128Mi}
+      volumeMounts:
+        - {name: emulator, mountPath: /emulator}
+  containers:
+    - name: docs
+      image: mirror.gcr.io/library/eclipse-temurin:25-jre-alpine
+      # What the SDK's cloud_firestore_emulator script runs, minus the script.
+      command:
+        - java
+        - -Duser.language=en
+        - -cp
+        - /emulator/cloud-firestore-emulator.jar
+        - com.google.cloud.datastore.emulator.firestore.CloudFirestore
+        - --host=0.0.0.0
+        - --port=8080
+      env:
+        # The JVM reads this on start. A fixed heap keeps the emulator inside its limit.
+        - {name: JAVA_TOOL_OPTIONS, value: "-Xmx192m -Xss512k -XX:+UseSerialGC"}
+      volumeMounts:
+        - {name: emulator, mountPath: /emulator}
+      ports:
+        - {name: grpc, containerPort: 8080}
+      # The emulator answers "Ok" on / once it serves requests.
+      readinessProbe:
+        httpGet: {path: /, port: 8080}
+        periodSeconds: 2
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {cpu: "1", memory: 384Mi}
+  volumes:
+    - name: emulator
+      emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mwst-{run}-docs
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app}
+spec:
+  selector: {mwst-run: "{run}", mwst-app: docs}
+  ports:
+    - {name: grpc, port: 8080, targetPort: 8080}
+---
+# The mirrord target. A stand-in for a deployed shop-api: mirrord runs the local shop-api in this
+# pod's context, so the container only has to listen on 80 and carry the env a real deployment
+# would. It answers `pod:{run}` to anything mirrord doesn't steal.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mwst-{run}-shop
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app, mwst-app: shop}
+spec:
+  activeDeadlineSeconds: {deadline_seconds}
+  terminationGracePeriodSeconds: 1
+  restartPolicy: Never
+  containers:
+    - name: shop
+      image: mirror.gcr.io/library/python:3.13-alpine
+      command:
+        - python
+        - -u
+        - -c
+        - |
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = b"pod:{run}\n"
+                  self.send_response(200)
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+          ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()
+      # The app's whole configuration. mirrord copies it into the local process, which is why
+      # the app's appsettings.json holds localhost defaults only.
+      env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: mwst-{run}-sample, key: db-password}}
+        - name: ConnectionStrings__Cache
+          value: "mwst-{run}-cache.{namespace}.svc.cluster.local:6379,connectTimeout=5000,connectRetry=3"
+        # Kubernetes expands $(DB_PASSWORD), so the process sees the full string.
+        - name: ConnectionStrings__Db
+          value: "Host=mwst-{run}-db.{namespace}.svc.cluster.local;Port=5432;Username=shop;Password=$(DB_PASSWORD);Database=shop;Maximum Pool Size=40"
+        - {name: FIRESTORE_EMULATOR_HOST, value: "mwst-{run}-docs.{namespace}.svc.cluster.local:8080"}
+        - {name: Docs__ProjectId, value: "shop-{run}"}
+        - name: Shop__ApiKey
+          valueFrom: {secretKeyRef: {name: mwst-{run}-sample, key: api-key}}
+        # A Linux path that exists only on the pod, so reading it locally must go remote.
+        - {name: TOKEN_FILE, value: /var/run/app/token}
+      ports:
+        - {name: http, containerPort: 80}
+      readinessProbe:
+        httpGet: {path: /, port: 80}
+        periodSeconds: 2
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      volumeMounts:
+        - {name: token, mountPath: /var/run/app, readOnly: true}
+  volumes:
+    - name: token
+      secret:
+        secretName: mwst-{run}-sample
+        items:
+          - {key: token, path: token}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mwst-{run}-shop
+  namespace: {namespace}
+  labels: {app.kubernetes.io/managed-by: mwst, mwst-run: "{run}", mwst-tier: app}
+spec:
+  selector: {mwst-run: "{run}", mwst-app: shop}
+  ports:
+    - {name: http, port: 80, targetPort: 80}

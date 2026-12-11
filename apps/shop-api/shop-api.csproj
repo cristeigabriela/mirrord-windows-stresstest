@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ShopApi</RootNamespace>
+    <AssemblyName>shop-api</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- A plain folder of files the driver starts; no Windows-only GUI bits, no trimming. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned, so two runs on different days test the same client code. -->
+    <PackageReference Include="StackExchange.Redis" Version="2.8.58" />
+    <PackageReference Include="Npgsql" Version="9.0.5" />
+    <PackageReference Include="Google.Cloud.Firestore" Version="3.13.0" />
+  </ItemGroup>
+
+</Project>

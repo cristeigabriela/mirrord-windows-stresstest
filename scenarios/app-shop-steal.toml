@@ -1,0 +1,27 @@
+name = "app-shop-steal"
+description = "app-shop while the app also steals the target's port 80: a request from another pod must reach the local .NET app."
+paths = ["network", "incoming", "dns", "outgoing", "env", "children", "runtimes"]
+modes = ["cluster"]
+tier = "app"
+requires = ["dotnet-app"]
+# Once the app is healthy the driver prints `listening port=80`; the hook then sends /{marker} to
+# the shop pod's port 80 from the client pod. The app answers `stolen:{marker}`, and the driver
+# waits until the app has counted that request.
+hook = "app-incoming-steal"
+command = [
+  "{python}", "{probes}/python/app_driver.py", "--app", "{app_exe}", "--root", "{root}",
+  "--tag", "{marker}", "--api-key-length", "32", "--token-length", "45", "--expect-remote",
+  "--token-exists", "unchecked",
+  "--steal-port", "18480", "--remote-port", "80", "--marker", "{marker}", "--steal-timeout-s", "120",
+]
+timeout_seconds = 300
+
+[expect]
+stdout = ['^ok app-driver .* stolen=[1-9]']
+# About 40 s on a shared GKE cluster with 3.296.0, agent start included.
+max_seconds = 180
+
+[mirrord.feature.network]
+# The app listens on 18480 locally; mirrord steals the target's 80 for it.
+incoming = { mode = "steal", port_mapping = [[18480, 80]] }
+outgoing = { ignore_localhost = true }
