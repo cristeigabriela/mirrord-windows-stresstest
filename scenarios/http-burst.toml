@@ -11,3 +11,9 @@ timeout_seconds = 600
 [expect]
 stdout = ['^ok http-burst']
 max_seconds = 420
+
+[[known_issue]]
+# Seen on a shared cluster with 3.296.0 under all three methods: 18-22 of 10,000 GETs (and 11 of
+# 5,000 at 50 parallel) got no answer within 20 s, while the rest took ~0.5 s. The same 5,000 GETs
+# without mirrord, through kubectl port-forward to the same service, all answered (max 2.7 s).
+reason = "about 0.2% of parallel GETs through mirrord's outgoing traffic get no answer within 20 s"

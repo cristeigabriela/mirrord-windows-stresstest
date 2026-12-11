@@ -23,3 +23,7 @@ max_seconds = 150
 incoming = { mode = "off" }
 # The driver's own calls to the app must stay on this machine.
 outgoing = { ignore_localhost = true }
+
+# The app tier's own target: its env and port 80 come from the shop pod, not the core fixture's.
+[mirrord.target]
+path = "pod/{shop_pod}"

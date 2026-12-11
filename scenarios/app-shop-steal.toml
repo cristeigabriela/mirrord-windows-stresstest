@@ -25,3 +25,7 @@ max_seconds = 180
 # The app listens on 18480 locally; mirrord steals the target's 80 for it.
 incoming = { mode = "steal", port_mapping = [[18480, 80]] }
 outgoing = { ignore_localhost = true }
+
+# The app tier's own target: its env and port 80 come from the shop pod, not the core fixture's.
+[mirrord.target]
+path = "pod/{shop_pod}"

@@ -6,7 +6,8 @@
 #
 # Two tiers, both on GitHub-hosted windows-2025 runners, with no secrets:
 # - trace-only: no cluster; the layer injects and hooks but never connects.
-# - cluster: a one-node cluster inside WSL2 (k8s/kind-up.ps1), with real target pods.
+# - cluster: a one-node cluster inside WSL2 (k8s/kind-up.ps1), with real target pods, plus the
+#   real-app tier (a .NET web API on Redis, Postgres and a Firestore emulator).
 #
 # The last tested version is an artifact (`tested-version`) of the last run that tested the latest
 # release with both tiers green. A failed run doesn't advance it, so the next day tries again.
@@ -134,8 +135,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Build the probes
-        run: ./build.ps1
+      # The app tier's web API targets .NET 10.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build the probes and the app tier
+        run: ./build.ps1 -App
       - name: Start the cluster (kind in WSL2)
         run: ./k8s/kind-up.ps1 -InstallDir "$env:RUNNER_TEMP\mwst-kind"
       - name: Download mirrord (hash-checked)
@@ -147,7 +152,7 @@ jobs:
         env:
           MIRRORD_EXE: ${{ steps.mirrord.outputs.path }}
         run: |
-          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -RequireAll `
+          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -Tier all -RequireAll `
             -Label "ci-cluster-$env:VERSION" -OutputDir runs
       - name: Upload the summary and logs
         if: always()

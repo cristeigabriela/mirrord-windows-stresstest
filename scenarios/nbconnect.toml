@@ -8,3 +8,14 @@ timeout_seconds = 240
 [expect]
 stdout = ['^ok nbconnect ']
 max_seconds = 150
+
+# The closed-port check connects to a loopback port the probe holds on this machine; keep
+# loopback local so that check tests the error path, not the pod.
+[mirrord.feature.network]
+outgoing = { ignore_localhost = true }
+
+[[known_issue]]
+# With outgoing.ignore_localhost, the IPv4 socket's connect to 127.0.0.1 stays local and is refused
+# as it should be. The dual-stack socket's connect to the same address (as ::ffff:127.0.0.1) goes
+# to the pod instead, and looks connected, then hung up (SO_ERROR=0, POLLHUP). 3 of 3 methods.
+reason = "ignore_localhost doesn't cover an IPv4-mapped loopback address (::ffff:127.0.0.1) on a dual-stack socket"

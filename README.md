@@ -222,6 +222,8 @@ Some scenarios fail on mirrord releases today. Each one carries a `known_issue` 
 | `python-pipes`, `node-tree`, `dotnet-spawn`, `powershell-children` (with `-Logs trace`) | With `MIRRORD_LOG` set, the layer writes its log into every piped child's stderr, and each such child stalls about 30 s in `CreateProcess` |
 | `nonzero-exit-reports` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
 | `fs-remote-list` | Listing a folder that exists only on the pod fails with "The system cannot find the path specified" |
+| `http-burst` | About 0.2% of parallel GETs through mirrord get no answer within 20 s; the same GETs through `kubectl port-forward` all answer |
+| `nbconnect` | `ignore_localhost` doesn't cover `::ffff:127.0.0.1` on a dual-stack socket: that connect goes to the pod |
 | `app-shop-file-exists` | .NET `File.Exists` on a file that exists only on the pod returns false, though reading the same file works |
 | `fs-local-mode`, `fs-not-found-rule` (apc, iat) | An app that exits before its layer connects leaves the internal proxy (`mirrord.exe intproxy`) running about 60 s, until "waiting for the first layer connection timed out" |
 | `python-pool` | `Pool.terminate()` ends its workers, and mirrord files a crash report for each one |

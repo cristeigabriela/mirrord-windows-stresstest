@@ -27,3 +27,7 @@ outgoing = { ignore_localhost = true }
 # (inferred from the source, not traced into ntdll).
 [[known_issue]]
 reason = "File.Exists (GetFileAttributesExW) on a pod-only path returns false, though reading the same path goes remote"
+
+# The app tier's own target: its env and port 80 come from the shop pod, not the core fixture's.
+[mirrord.target]
+path = "pod/{shop_pod}"
