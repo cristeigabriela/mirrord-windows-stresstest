@@ -1,9 +1,12 @@
 name = "long-run"
-description = "20 s of ticks: each starts a child, writes a file, connects on loopback and resolves; no tick may stall past 10 s (mirrord's inject wait is 30 s)."
+description = "20 s of ticks: each starts a child, writes a file, connects on loopback and resolves; no tick may take 25 s or more."
 paths = ["long-running", "children", "fs", "network"]
-command = ["{bin}/longrun.exe", "--seconds", "20", "--interval-ms", "500", "--max-tick-ms", "10000", "--root", "{root}"]
+command = ["{bin}/longrun.exe", "--seconds", "20", "--interval-ms", "500", "--max-tick-ms", "25000", "--root", "{root}"]
 
 [expect]
+# The stall this guards against is mirrord's 30 s inject wait. A 10 s limit also caught busy-machine
+# noise: on a busy developer machine, plain spawns with no mirrord took 13-21 s now and then (the no-mirrord case
+# failed at 20 s once), so the limit sits between the two.
 stdout = ['^ok longrun ']
 max_seconds = 90
 

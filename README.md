@@ -135,6 +135,7 @@ Each run gets a folder, `runs\<time>-<label>\` by default:
 | `summary.md` | The same as a Markdown table |
 | `cases\<scenario>\<case>\` | `command.txt`, `mirrord.json`, `stdout.txt`, `stderr.txt`, the layer logs (`mirrord-layer_*`), crash reports |
 | `kubectl.log` | Every kubectl call the cluster mode made |
+| `cases\<scenario>\<case>\agent-failure.txt` | Only when mirrord's agent pod failed to start: its pods' end state, last log lines and events |
 
 Probes also print **metrics**, lines like `metric spawn_ms_p95=12`. They land in `summary.json` and feed the comparison.
 

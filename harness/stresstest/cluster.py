@@ -209,3 +209,41 @@ def require_clean(kubectl: Kubectl, namespace: str, selector: str):
     left = cleanup(kubectl, namespace, selector)
     if left:
         raise ClusterLeftoversError(namespace, left)
+
+
+def agent_failure_evidence(kubectl: Kubectl, namespace: str, run: str, out: Path) -> str:
+    """Save why this run's agent pods ended (state, exit code, last log lines) and summarize it.
+
+    mirrord's own error often says only "<reason not found>", and a failed agent Job's pods are
+    gone soon after, so this is collected right away.
+    """
+    selector = f"{RUN_LABEL}={run}"
+    pods = kubectl("get", "pods", "-n", namespace, "-l", selector, "-o", "json", check=False)
+    logs = kubectl(
+        "logs", "-n", namespace, "-l", selector, "--all-containers", "--prefix", "--tail=40", check=False
+    )
+    events = kubectl("get", "events", "-n", namespace, "--sort-by=.lastTimestamp", check=False)
+    agent_events = [line for line in events.stdout.splitlines() if "mirrord-agent" in line][-20:]
+    ended = []
+    for pod in json.loads(pods.stdout or "{}").get("items", []):
+        name = pod["metadata"]["name"]
+        if not name.startswith("mirrord-agent"):
+            continue
+        for status in pod.get("status", {}).get("containerStatuses", []):
+            terminated = status.get("state", {}).get("terminated") or status.get("lastState", {}).get(
+                "terminated"
+            )
+            if terminated:
+                ended.append(f"{name}: {terminated.get('reason')} exit {terminated.get('exitCode')}")
+    out.write_text(
+        "agent pods that ended:\n"
+        + "\n".join(ended or ["(none left to inspect)"])
+        + "\n\nagent logs (last 40 lines per container):\n"
+        + (logs.stdout or logs.stderr)
+        + "\n\nagent events:\n"
+        + "\n".join(agent_events)
+        + "\n",
+        encoding="utf-8",
+    )
+    summary = "; ".join(ended[:2]) if ended else "no agent pod left to inspect"
+    return f"mirrord's agent failed to start ({summary}); evidence in {out.name}"

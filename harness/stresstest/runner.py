@@ -20,6 +20,7 @@ from .scenarios import ANY, FATAL_MARKERS, Mode, Scenario, deep_merge, expand, e
 
 NO_PROXY_ADDRESS = "127.0.0.1:1"
 AGENT_STARTUP_TIMEOUT_SECONDS = 180
+AGENT_START_FAILURE = "Failed to create mirrord-agent"
 # Scenarios that also run trace-only have bounds tuned with no agent. In cluster mode each one also
 # waits for its agent pod to start (seconds on kind, up to a minute on a shared cluster).
 CLUSTER_TIME_ALLOWANCE_SECONDS = 90
@@ -320,6 +321,10 @@ def run_case(
             f"exit code {exit_code} (0x{exit_code & 0xFFFFFFFF:08X}), expected {scenario.expect.exit_code}"
         )
     problems += check_output(scenario, stdout, stderr, layer_logs)
+    if kubectl and AGENT_START_FAILURE in stderr:
+        problems.append(
+            cluster.agent_failure_evidence(kubectl, fixture.namespace, run, case_dir / "agent-failure.txt")
+        )
     problems += [f"probe: {line}" for line in fail_lines(stdout, stderr)]
     if elapsed_ms > max_seconds * 1000:
         problems.append(f"took {elapsed_ms / 1000:.1f} s, bound {max_seconds:.0f} s")
