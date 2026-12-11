@@ -1,0 +1,9 @@
+name = "hookbench"
+description = "Benchmark: GetFileType, CreateEvent+CloseHandle and socket+closesocket in tight loops. Numbers are reported for comparison, never judged."
+paths = ["hooks", "benchmark"]
+benchmark = true
+command = ["{bin}/hookbench.exe", "--scale", "1"]
+
+[expect]
+stdout = ['^ok hookbench ']
+max_seconds = 180

@@ -1,0 +1,8 @@
+name = "spawnloop"
+description = "50 sequential `cmd /c exit 0` children, each waited: every one exits 0, and the spawn times are reported."
+paths = ["children", "short-processes"]
+command = ["{bin}/spawnloop.exe", "--mode", "short", "--count", "50"]
+
+[expect]
+stdout = ['^ok spawnloop mode=short count=50']
+max_seconds = 120

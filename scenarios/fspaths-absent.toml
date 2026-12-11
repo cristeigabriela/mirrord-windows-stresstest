@@ -1,0 +1,14 @@
+name = "fspaths-absent"
+description = "A rooted Linux path under a remote rule that the pod doesn't have: the open must fail with not found, not fall back to this machine."
+paths = ["fs", "fs-paths"]
+modes = ["cluster"]
+command = ["{bin}/fspaths.exe", "--path", "/mwst/{run}/ro/missing.txt", "--expect", "absent", "--path-with-drive"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fspaths ']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_only = ["^/mwst/{run}(/|$)"]

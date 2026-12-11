@@ -1,0 +1,10 @@
+name = "spawnloop-connect"
+description = "A long-lived child that connects to the pod and echoes for 3 s: the parent's CreateProcess must return long before the child ends."
+paths = ["children", "network"]
+modes = ["cluster"]
+command = ["{bin}/spawnloop.exe", "--mode", "connect", "--tcp", "{service}:7001", "--hold-ms", "3000"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok spawnloop mode=connect ']
+max_seconds = 150

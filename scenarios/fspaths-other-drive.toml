@@ -1,0 +1,14 @@
+name = "fspaths-other-drive"
+description = "The same pod-only rooted path, read with the current directory on another drive (C:\\ while the run sits elsewhere): it still reaches the pod."
+paths = ["fs", "fs-paths"]
+modes = ["cluster"]
+command = ["{bin}/fspaths.exe", "--path", "/mwst/{run}/ro/marker.txt", "--expect", "remote:{run}", "--cwd", "C:\\"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fspaths ']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_only = ["^/mwst/{run}(/|$)"]

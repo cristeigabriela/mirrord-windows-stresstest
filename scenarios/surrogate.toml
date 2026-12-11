@@ -1,0 +1,8 @@
+name = "surrogate"
+description = "A child whose command line holds an unpaired UTF-16 surrogate must start and resolve a name without stalling (once, it stalled ~30 s)."
+paths = ["children", "dns", "injection"]
+command = ["{bin}/surrogate.exe", "--resolve", "localhost", "--max-ms", "5000"]
+
+[expect]
+stdout = ['^ok surrogate ']
+max_seconds = 60

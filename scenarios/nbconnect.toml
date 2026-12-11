@@ -1,0 +1,10 @@
+name = "nbconnect"
+description = "Non-blocking connects to the pod with getsockname before they complete, on an IPv4 and a dual-stack socket, then an echo, plus a refused connect."
+paths = ["network"]
+modes = ["cluster"]
+command = ["{bin}/nbconnect.exe", "--tcp", "{pod_ip}:7001"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok nbconnect ']
+max_seconds = 150

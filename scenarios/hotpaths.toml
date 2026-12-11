@@ -1,0 +1,11 @@
+name = "hotpaths"
+description = "2000 rounds of hot calls (getsockname on an unmanaged socket, remote and local resolves, a non-blocking connect) with MIRRORD_LOG unset: the layer log must stay small."
+paths = ["hooks", "dns", "network", "logging"]
+modes = ["cluster"]
+command = ["{bin}/hotpaths.exe", "--resolve-remote", "{service}", "--tcp", "{service}:7001", "--rounds", "2000"]
+timeout_seconds = 300
+
+[expect]
+stdout = ['^ok hotpaths ']
+max_seconds = 240
+layer_log_max_bytes = 1048576

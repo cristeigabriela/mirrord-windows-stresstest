@@ -1,0 +1,14 @@
+name = "fspaths-remote"
+description = "A rooted Linux path (/mwst/<run>/ro/marker.txt) that exists only on the pod, with and without the current drive letter in front: both read the pod's file."
+paths = ["fs", "fs-paths"]
+modes = ["cluster"]
+command = ["{bin}/fspaths.exe", "--path", "/mwst/{run}/ro/marker.txt", "--expect", "remote:{run}", "--path-with-drive"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok fspaths ']
+max_seconds = 150
+
+[mirrord.feature.fs]
+mode = "localwithoverrides"
+read_only = ["^/mwst/{run}(/|$)"]

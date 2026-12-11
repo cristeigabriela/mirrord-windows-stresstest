@@ -1,0 +1,10 @@
+name = "surrogate-remote"
+description = "The same unpaired-surrogate child, resolving the pod's service and echoing over TCP through the cluster."
+paths = ["children", "dns", "network", "injection"]
+modes = ["cluster"]
+command = ["{bin}/surrogate.exe", "--resolve", "{service}", "--tcp", "{service}:7001", "--max-ms", "5000"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok surrogate ']
+max_seconds = 150

@@ -1,0 +1,10 @@
+name = "continuity"
+description = "An intermediate child starts a grandchild and exits; the grandchild's remote DNS and TCP echo must still work through the session."
+paths = ["children", "network", "dns", "lifecycle"]
+modes = ["cluster"]
+command = ["{bin}/continuity.exe", "--tcp", "{service}:7001", "--resolve", "{service}"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok continuity ']
+max_seconds = 150

@@ -1,0 +1,9 @@
+name = "envscale"
+description = "Benchmark: CreateProcessW with 50, 200 and 800 env vars, inherited and as an explicit block. Numbers are reported for comparison, never judged."
+paths = ["children", "env", "benchmark"]
+benchmark = true
+command = ["{bin}/envscale.exe", "--reps", "10"]
+
+[expect]
+stdout = ['^ok envscale ']
+max_seconds = 180

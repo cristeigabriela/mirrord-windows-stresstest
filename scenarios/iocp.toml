@@ -1,0 +1,10 @@
+name = "iocp"
+description = "The same 1 B, 4 KiB and 1 MiB payloads echoed by the pod over blocking sockets and over overlapped WSASend/WSARecv on a completion port."
+paths = ["network", "concurrency"]
+modes = ["cluster"]
+command = ["{bin}/iocp.exe", "--tcp", "{service}:7001"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok iocp ']
+max_seconds = 150

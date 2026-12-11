@@ -1,0 +1,9 @@
+name = "suspendpid"
+description = "A child created suspended and held 35 s, past mirrord's 30 s readiness wait, must run exactly once and exit 0 after the resume."
+paths = ["children", "injection", "slow-start"]
+command = ["{bin}/suspendpid.exe", "--hold-s", "35", "--root", "{root}"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok suspendpid ']
+max_seconds = 120
