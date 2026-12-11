@@ -11,7 +11,7 @@ use std::{
     ffi::{CString, OsStr},
     fs::File,
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     os::windows::{
         ffi::OsStrExt,
         io::{
@@ -31,10 +31,11 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Networking::WinSock::{
-        ADDRINFOA, ADDRINFOW, AF_INET, AF_INET6, AF_UNSPEC, FreeAddrInfoW, GetAddrInfoW, IN_ADDR,
-        IN_ADDR_0, INADDR_LOOPBACK, INVALID_SOCKET, IPPROTO_TCP, SOCK_STREAM, SOCKADDR,
-        SOCKADDR_IN, SOCKADDR_IN6, SOCKET_ERROR, WSADATA, WSAGetLastError, WSAStartup, bind,
-        freeaddrinfo, getaddrinfo, getsockname, socket,
+        ADDRINFOA, ADDRINFOW, AF_INET, AF_INET6, AF_UNSPEC, FIONBIO, FreeAddrInfoW, GetAddrInfoW,
+        IN_ADDR, IN_ADDR_0, IN6_ADDR, IN6_ADDR_0, INADDR_LOOPBACK, INVALID_SOCKET, IPPROTO_TCP,
+        SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0, SOCKADDR_STORAGE, SOCKET,
+        SOCKET_ERROR, WSADATA, WSAGetLastError, WSAStartup, bind, freeaddrinfo, getaddrinfo,
+        getsockname, ioctlsocket, socket,
     },
     Security::SECURITY_ATTRIBUTES,
     System::{
@@ -65,6 +66,16 @@ fn probe_name() -> &'static str {
 pub fn start(probe: &'static str) -> Args {
     let _ = PROBE.set(probe);
     let mut args = Args::from_env();
+    let deadline_s: u64 = args.value("--deadline-s", DEFAULT_DEADLINE_S);
+    arm_watchdog(Duration::from_secs(deadline_s));
+    args
+}
+
+/// `start` for a process whose command line may not be valid Unicode: arguments are read
+/// lossily, so a lone surrogate becomes U+FFFD instead of a panic in `std::env::args`.
+pub fn start_lossy(probe: &'static str) -> Args {
+    let _ = PROBE.set(probe);
+    let mut args = Args::from_env_lossy();
     let deadline_s: u64 = args.value("--deadline-s", DEFAULT_DEADLINE_S);
     arm_watchdog(Duration::from_secs(deadline_s));
     args
@@ -132,6 +143,15 @@ impl Args {
     pub fn from_env() -> Self {
         Self {
             items: std::env::args().skip(1).collect(),
+        }
+    }
+
+    pub fn from_env_lossy() -> Self {
+        Self {
+            items: std::env::args_os()
+                .skip(1)
+                .map(|item| item.to_string_lossy().into_owned())
+                .collect(),
         }
     }
 
@@ -254,6 +274,71 @@ pub fn sibling(name: &str) -> PathBuf {
 
 pub fn self_exe() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|error| setup_error(format!("current_exe: {error}")))
+}
+
+/// Prints every `metric` line of a child's stdout as this probe's own, so the harness sees it.
+pub fn relay_metrics(stdout: &str) {
+    for metric_line in stdout.lines().map(str::trim) {
+        if metric_line.starts_with("metric ") {
+            line(metric_line);
+        }
+    }
+}
+
+/// How long one remote round trip may take before it counts as failed.
+pub const ECHO_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Resolves `name` through `ToSocketAddrs` (the `getaddrinfo` path std takes).
+pub fn resolve_std(name: &str) -> Result<Vec<IpAddr>, String> {
+    use std::net::ToSocketAddrs;
+    let addresses: Vec<IpAddr> = (name, 0)
+        .to_socket_addrs()
+        .map_err(|error| format!("resolve {name}: {error}"))?
+        .map(|address| address.ip())
+        .collect();
+    if addresses.is_empty() {
+        return Err(format!("{name} resolved to no address"));
+    }
+    Ok(addresses)
+}
+
+/// One round trip to a TCP echo server at `target` (`HOST:PORT`): connect, send `payload`,
+/// read the same number of bytes back, and compare. Returns how long it took. For small
+/// payloads only: it writes everything before it reads anything.
+pub fn tcp_echo(target: &str, payload: &[u8]) -> Result<Duration, String> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let started = Instant::now();
+    let addresses: Vec<_> = target
+        .to_socket_addrs()
+        .map_err(|error| format!("resolve {target}: {error}"))?
+        .collect();
+    let address = addresses
+        .first()
+        .ok_or_else(|| format!("{target} resolved to no address"))?;
+    let mut stream = TcpStream::connect_timeout(address, ECHO_TIMEOUT)
+        .map_err(|error| format!("connect {target} ({address}): {error}"))?;
+    stream.set_read_timeout(Some(ECHO_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(ECHO_TIMEOUT)).ok();
+    stream
+        .write_all(payload)
+        .map_err(|error| format!("send to {target}: {error}"))?;
+    let mut echoed = vec![0u8; payload.len()];
+    stream
+        .read_exact(&mut echoed)
+        .map_err(|error| format!("receive from {target}: {error}"))?;
+    if echoed != payload {
+        return Err(format!(
+            "{target} echoed {:?}, sent {:?}",
+            String::from_utf8_lossy(&echoed),
+            String::from_utf8_lossy(payload)
+        ));
+    }
+    Ok(started.elapsed())
+}
+
+/// The calling thread's last Winsock error.
+pub fn wsa_error() -> i32 {
+    unsafe { WSAGetLastError() }
 }
 
 /// A NUL-terminated UTF-16 copy of `text`.
@@ -432,7 +517,15 @@ impl RawChild {
 static RAW_SPAWN_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn create_process(spawn: &RawSpawn) -> io::Result<RawChild> {
-    let mut command_line = wide(spawn.command_line);
+    create_process_units(spawn, wide(spawn.command_line))
+}
+
+/// `create_process` with the command line given as raw UTF-16 units (NUL-terminated), so it
+/// can hold what a `&str` cannot, such as an unpaired surrogate. `spawn.command_line` is unused.
+pub fn create_process_units(spawn: &RawSpawn, mut command_line: Vec<u16>) -> io::Result<RawChild> {
+    if command_line.last() != Some(&0) {
+        command_line.push(0);
+    }
     let mut flags: PROCESS_CREATION_FLAGS = 0;
     if spawn.environment.is_some() {
         flags |= CREATE_UNICODE_ENVIRONMENT;
@@ -653,6 +746,109 @@ pub fn resolve_wide(name: &str) -> Result<Vec<IpAddr>, i32> {
     }
     unsafe { FreeAddrInfoW(head) };
     Ok(addresses)
+}
+
+/// A socket address in the form the raw `ws2_32` calls take.
+pub enum RawAddress {
+    V4(SOCKADDR_IN),
+    V6(SOCKADDR_IN6),
+}
+
+impl RawAddress {
+    pub fn new(address: SocketAddr) -> Self {
+        match address {
+            SocketAddr::V4(v4) => Self::V4(SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_port: v4.port().to_be(),
+                sin_addr: IN_ADDR {
+                    S_un: IN_ADDR_0 {
+                        S_addr: u32::from(*v4.ip()).to_be(),
+                    },
+                },
+                sin_zero: [0; 8],
+            }),
+            SocketAddr::V6(v6) => Self::V6(SOCKADDR_IN6 {
+                sin6_family: AF_INET6,
+                sin6_port: v6.port().to_be(),
+                sin6_flowinfo: v6.flowinfo(),
+                sin6_addr: IN6_ADDR {
+                    u: IN6_ADDR_0 {
+                        Byte: v6.ip().octets(),
+                    },
+                },
+                Anonymous: SOCKADDR_IN6_0 {
+                    sin6_scope_id: v6.scope_id(),
+                },
+            }),
+        }
+    }
+
+    pub fn as_ptr(&self) -> *const SOCKADDR {
+        match self {
+            Self::V4(v4) => (v4 as *const SOCKADDR_IN).cast(),
+            Self::V6(v6) => (v6 as *const SOCKADDR_IN6).cast(),
+        }
+    }
+
+    pub fn length(&self) -> i32 {
+        match self {
+            Self::V4(_) => size_of::<SOCKADDR_IN>() as i32,
+            Self::V6(_) => size_of::<SOCKADDR_IN6>() as i32,
+        }
+    }
+}
+
+/// The address `getsockname` or `getpeername` wrote into `storage`, for IPv4 and IPv6.
+pub fn socket_addr(storage: &SOCKADDR_STORAGE) -> Option<SocketAddr> {
+    let address: *const SOCKADDR = (storage as *const SOCKADDR_STORAGE).cast();
+    // SAFETY: the storage is large enough for either family, and its family field says which.
+    let ip = unsafe { socket_address_ip(address) }?;
+    let port = match storage.ss_family {
+        AF_INET => unsafe { (*address.cast::<SOCKADDR_IN>()).sin_port },
+        _ => unsafe { (*address.cast::<SOCKADDR_IN6>()).sin6_port },
+    };
+    Some(SocketAddr::new(ip, u16::from_be(port)))
+}
+
+/// `getsockname`: the socket's local address, or the Winsock error.
+pub fn local_address(sock: SOCKET) -> Result<SocketAddr, i32> {
+    let mut storage = SOCKADDR_STORAGE::default();
+    let mut length = size_of::<SOCKADDR_STORAGE>() as i32;
+    if unsafe { getsockname(sock, (&raw mut storage).cast(), &mut length) } == SOCKET_ERROR {
+        return Err(wsa_error());
+    }
+    socket_addr(&storage).ok_or(0)
+}
+
+/// A new TCP socket of `family` (`AF_INET` or `AF_INET6`), closed on drop.
+pub fn tcp_socket(family: u16) -> OwnedSocket {
+    wsa_startup();
+    let sock = unsafe { socket(i32::from(family), SOCK_STREAM, IPPROTO_TCP) };
+    if sock == INVALID_SOCKET {
+        setup_error(format!(
+            "socket(family {family}): WSA error {}",
+            wsa_error()
+        ));
+    }
+    // SAFETY: the socket is open and ours.
+    unsafe { OwnedSocket::from_raw_socket(sock as RawSocket) }
+}
+
+/// Whether a socket's calls block or return `WSAEWOULDBLOCK`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Blocking {
+    Blocking,
+    NonBlocking,
+}
+
+pub fn set_blocking(sock: SOCKET, mode: Blocking) {
+    let mut non_blocking: u32 = match mode {
+        Blocking::Blocking => 0,
+        Blocking::NonBlocking => 1,
+    };
+    if unsafe { ioctlsocket(sock, FIONBIO, &mut non_blocking) } == SOCKET_ERROR {
+        setup_error(format!("ioctlsocket(FIONBIO): WSA error {}", wsa_error()));
+    }
 }
 
 /// A loopback TCP port that is held but has no listener, so a connect to it is refused.
