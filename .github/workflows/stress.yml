@@ -6,8 +6,10 @@
 #
 # Two tiers, both on GitHub-hosted windows-2025 runners, with no secrets:
 # - trace-only: no cluster; the layer injects and hooks but never connects.
-# - cluster: a one-node cluster inside WSL2 (k8s/kind-up.ps1), with real target pods, plus the
-#   real-app tier (a .NET web API on Redis, Postgres and a Firestore emulator).
+# - cluster: a one-node cluster inside WSL2 (k8s/kind-up.ps1), with real target pods, split over two
+#   runners (http-burst alone, everything else).
+# - app (manual runs with app_tier ticked): the real-app tier, a .NET web API on Redis, Postgres
+#   and a Firestore emulator.
 #
 # The last tested version is an artifact (`tested-version`) of the last run that tested the latest
 # release with both tiers green. A failed run doesn't advance it, so the next day tries again.
@@ -24,6 +26,10 @@ on:
         default: ""
       simulate_schedule:
         description: "Take the daily path: skip when the latest release was already tested"
+        type: boolean
+        default: false
+      app_tier:
+        description: "Also run the real-app tier (about 12 more minutes)"
         type: boolean
         default: false
 
@@ -120,12 +126,22 @@ jobs:
           retention-days: 30
 
   cluster:
-    name: Cluster tier (kind in WSL2)
+    name: Cluster tier (kind in WSL2), ${{ matrix.part }}
     needs: check
     if: needs.check.outputs.run == 'true'
     runs-on: windows-2025
     # runner-images#14938: about 1-2% of jobs that start WSL2 freeze until the job timeout.
-    timeout-minutes: 90
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # http-burst alone takes about 27 minutes (3 x 10,000 GETs), so it gets its own runner and
+        # cluster, in parallel with the rest.
+        include:
+          - part: core
+            select: "-Skip http-burst"
+          - part: burst
+            select: "-Only http-burst"
     defaults:
       run:
         shell: pwsh
@@ -135,11 +151,50 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      # The app tier's web API targets .NET 10.
+      - name: Build the probes
+        run: ./build.ps1
+      - name: Start the cluster (kind in WSL2)
+        run: ./k8s/kind-up.ps1 -InstallDir "$env:RUNNER_TEMP\mwst-kind"
+      - name: Download mirrord (hash-checked)
+        id: mirrord
+        run: |
+          $exe = ./get-mirrord.ps1 -Version $env:VERSION
+          "path=$exe" >> $env:GITHUB_OUTPUT
+      - name: Run the suite (cluster mode, ${{ matrix.part }})
+        env:
+          MIRRORD_EXE: ${{ steps.mirrord.outputs.path }}
+        run: |
+          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -RequireAll ${{ matrix.select }} `
+            -Label "ci-cluster-${{ matrix.part }}-$env:VERSION" -OutputDir runs
+      - name: Upload the summary and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cluster-${{ matrix.part }}-${{ needs.check.outputs.version }}
+          path: runs/
+          retention-days: 30
+
+  # The real-app tier (a .NET 10 web API on Redis, Postgres and a Firestore emulator). It adds about
+  # 12 minutes and a 72 MB download, so it runs only on request: Run workflow with app_tier ticked.
+  app:
+    name: App tier (kind in WSL2)
+    needs: check
+    if: needs.check.outputs.run == 'true' && inputs.app_tier
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      WSL_UTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
-      - name: Build the probes and the app tier
+      - name: Build the probes and the app
         run: ./build.ps1 -App
       - name: Start the cluster (kind in WSL2)
         run: ./k8s/kind-up.ps1 -InstallDir "$env:RUNNER_TEMP\mwst-kind"
@@ -148,17 +203,17 @@ jobs:
         run: |
           $exe = ./get-mirrord.ps1 -Version $env:VERSION
           "path=$exe" >> $env:GITHUB_OUTPUT
-      - name: Run the suite (cluster mode)
+      - name: Run the app tier
         env:
           MIRRORD_EXE: ${{ steps.mirrord.outputs.path }}
         run: |
-          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -Tier all -RequireAll `
-            -Label "ci-cluster-$env:VERSION" -OutputDir runs
+          ./run.ps1 -Mirrord $env:MIRRORD_EXE -Cluster kind -Mode cluster -Tier app -RequireAll `
+            -Label "ci-app-$env:VERSION" -OutputDir runs
       - name: Upload the summary and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cluster-${{ needs.check.outputs.version }}
+          name: app-${{ needs.check.outputs.version }}
           path: runs/
           retention-days: 30
 

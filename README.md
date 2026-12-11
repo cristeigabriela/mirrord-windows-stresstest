@@ -82,7 +82,7 @@ This needs WSL2, and downloads about 500 MB the first time. It's the same script
 - **Needs** the .NET 10 SDK to build (`build.ps1 -App`, run for you) and runtime to run, plus a cluster.
 - **Deploys** `k8s\app-fixture.yaml` next to the core fixture, with the same labels, limits and deadlines. Its pods ask for about 350 MiB in all, and are limited to about 700 MiB.
 - **The documents pod downloads** a pinned, hash-checked Firestore emulator jar (72 MB) from `dl.google.com`, so the cluster needs that egress.
-- **Not in the default run or CI's daily run:** see [CI](#ci).
+- **Not in the default run or CI's daily run.** It adds about 12 minutes and a 72 MB download, so CI runs it only on request (Run workflow, `app_tier`).
 
 ### Useful options
 
@@ -273,9 +273,10 @@ Two tiers run side by side, both on GitHub-hosted `windows-2025` runners, with n
 | Tier | What runs | Covers |
 |---|---|---|
 | **Trace-only** | Every scenario that needs no pod, with `MIRRORD_LOG` unset and set to trace | Injection, startup, every hook's local path, child processes, piped stdio, exit codes, crashes |
-| **Cluster** | Every scenario in cluster mode, against a one-node cluster inside WSL2 (`k8s\kind-up.ps1`) | The above against a real agent, plus remote files, outgoing TCP and UDP, remote DNS, incoming steal and mirror, remote env and hostname |
+| **Cluster** | Every core scenario in cluster mode, against a one-node cluster inside WSL2 (`k8s\kind-up.ps1`). Split over two runners in parallel: `http-burst` alone (about 27 minutes), and everything else | The above against a real agent, plus remote files, outgoing TCP and UDP, remote DNS, TLS, incoming steal and mirror, remote env and hostname |
+| **App** (manual runs only) | The real-app tier, when you tick `app_tier` in Run workflow | A .NET 10 web API on Redis, Postgres and a Firestore emulator |
 
-The `record` job saves the tested version only when both tiers pass.
+The `record` job saves the tested version only when the trace-only and cluster tiers pass.
 
 <details>
 <summary>Why the cluster runs inside WSL2, and what didn't fit</summary>
