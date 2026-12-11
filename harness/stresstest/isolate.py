@@ -35,6 +35,8 @@ JOB_POLL_INTERVAL_SECONDS = 0.05
 NO_TEMPLATE = None
 DEFAULT_SECURITY = None
 COMMAND_LINE_CHARS = 160
+# What image_name() says for a process it can no longer open.
+EXITED = "<exited>"
 COMMAND_LINE_TIMEOUT_SECONDS = 30
 
 
@@ -49,7 +51,7 @@ def image_name(pid: int) -> str:
     inherit_handle = False
     handle = kernel32.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, inherit_handle, pid)
     if not handle:
-        return "<exited>"
+        return EXITED
     try:
         size = ctypes.c_uint32(1024)
         buffer = ctypes.create_unicode_buffer(size.value)
@@ -244,10 +246,16 @@ class IsolatedProcess:
                 return []
             sleep(JOB_POLL_INTERVAL_SECONDS)
         pids = win32job.QueryInformationJobObject(self._job, win32job.JobObjectBasicProcessIdList)
-        lines = command_lines(pids)
+        # A process that exits right at the deadline still shows in the list; it isn't a leftover.
+        if not self.counts().active:
+            return []
+        names = {pid: image_name(pid) for pid in pids}
+        # Name only the ones that can still be opened; if none can, name them all rather than hide one.
+        alive = [pid for pid in pids if names[pid] != EXITED] or list(pids)
+        lines = command_lines(alive)
         return [
-            f"{image_name(pid)}({pid})" + (f" `{lines[pid][:COMMAND_LINE_CHARS]}`" if lines.get(pid) else "")
-            for pid in pids
+            f"{names[pid]}({pid})" + (f" `{lines[pid][:COMMAND_LINE_CHARS]}`" if lines.get(pid) else "")
+            for pid in alive
         ]
 
     def seconds_until_empty(self, limit_seconds: float) -> float | None:
