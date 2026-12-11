@@ -1,0 +1,29 @@
+name = "app-shop-file-exists"
+description = "The .NET app's File.Exists on a pod-only file (its token) must say it exists, as reading the same file does."
+paths = ["fs", "children", "runtimes"]
+modes = ["cluster"]
+tier = "app"
+requires = ["dotnet-app"]
+# Health, then only the token: File.Exists must be true and the read must return all 45 bytes.
+command = [
+  "{python}", "{probes}/python/app_driver.py", "--app", "{app_exe}", "--root", "{root}",
+  "--tag", "{marker}", "--api-key-length", "32", "--token-length", "45", "--expect-remote",
+  "--checks", "token", "--token-exists", "required",
+]
+timeout_seconds = 180
+
+[expect]
+stdout = ['^ok app-driver .* token_exists=true']
+max_seconds = 120
+
+[mirrord.feature.network]
+incoming = { mode = "off" }
+outgoing = { ignore_localhost = true }
+
+# Seen with 3.296.0 under all three methods with the default fs config, and under load-library with
+# the path in fs.read_only too. The open and read of /var/run/app/token go remote (the layer logs them), but
+# the existence check never reaches a file hook. File.Exists calls GetFileAttributesExW, which
+# goes through ntdll's NtQueryFullAttributesFile; the layer hooks NtQueryAttributesFile only
+# (inferred from the source, not traced into ntdll).
+[[known_issue]]
+reason = "File.Exists (GetFileAttributesExW) on a pod-only path returns false, though reading the same path goes remote"
