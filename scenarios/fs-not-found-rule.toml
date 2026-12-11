@@ -15,5 +15,9 @@ read_only = ["^/mwst/{run}(/|$)"]
 not_found = ["^/mwst/{run}/ro(/|$)"]
 
 [[known_issue]]
-reason = "under apc and iat, a mirrord.exe outlives the session by more than 20 s after the probe's not-found opens (seen in CI, cluster mode)"
+# Seen in CI and on a shared cluster: the leftover is `mirrord.exe intproxy`. The probe exits
+# before its layer connects (no "ProxyConnection initialized" in the layer log), so the internal
+# proxy waits for a first connection, then exits about 60 s after the app with "waiting for the
+# first layer connection timed out". Under load-library the layer connects before the app runs.
+reason = "under apc and iat, an app that exits before its layer connects leaves the internal proxy running ~60 s, until 'waiting for the first layer connection timed out'"
 methods = ["apc", "iat"]
