@@ -5,6 +5,7 @@ Each hook gets the case's context. `after` returns problems (empty means the hoo
 
 import threading
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -44,15 +45,31 @@ class Hook:
         return []
 
 
+class Incoming(Enum):
+    # Steal: some answer must be the local process's own (`stolen:<marker>`).
+    STEAL = "steal"
+    # Mirror: the pod keeps answering, and the local process only sees a copy.
+    MIRROR = "mirror"
+
+
+class IncomingTarget(Enum):
+    # The core fixture's target pod, HTTP on 18080.
+    CORE = "core"
+    # The app tier's shop pod, HTTP on 80.
+    APP = "app"
+
+
 class IncomingTraffic(Hook):
-    """Once the probe listens, the client pod sends requests to the target pod until the probe exits.
+    """Once the local process listens, the client pod sends requests to the target pod until it exits."""
 
-    `expect_stolen`: steal mode, so some answer must be the probe's own (`stolen:<marker>`).
-    Otherwise mirror mode: the pod keeps answering, and the probe only sees a copy.
-    """
+    def __init__(self, incoming: Incoming, target: IncomingTarget):
+        self.expect_stolen = incoming is Incoming.STEAL
+        self.target = target
 
-    def __init__(self, expect_stolen: bool):
-        self.expect_stolen = expect_stolen
+    def _url(self, ctx: CaseContext) -> str:
+        if self.target is IncomingTarget.APP:
+            return f"http://{ctx.fixture.app.shop_ip}:80/{ctx.values['marker']}"
+        return f"http://{ctx.fixture.target_ip}:18080/{ctx.values['marker']}"
 
     def during(self, ctx: CaseContext, stdout: Path):
         def trigger():
@@ -63,7 +80,7 @@ class IncomingTraffic(Hook):
                     break
                 sleep(0.2)
             while not ctx._stop.is_set() and monotonic() < deadline:
-                url = f"http://{ctx.fixture.target_ip}:18080/{ctx.values['marker']}"
+                url = self._url(ctx)
                 result = pod_exec(ctx.kubectl, ctx.fixture, ctx.fixture.client_pod, f"wget -qO- -T 3 {url}")
                 answer = (result.stdout or result.stderr).strip().replace("\n", " ")
                 ctx.notes.append(answer)
@@ -161,8 +178,9 @@ class WriteFallsBackLocally(RemoteWrite):
 WRITE_FALLBACK_LOG_LINE = "nt_create_file_hook: write mode not supported presently. falling back to original!"
 
 HOOKS: dict[str, Hook] = {
-    "incoming-steal": IncomingTraffic(expect_stolen=True),
-    "incoming-mirror": IncomingTraffic(expect_stolen=False),
+    "incoming-steal": IncomingTraffic(Incoming.STEAL, IncomingTarget.CORE),
+    "incoming-mirror": IncomingTraffic(Incoming.MIRROR, IncomingTarget.CORE),
+    "app-incoming-steal": IncomingTraffic(Incoming.STEAL, IncomingTarget.APP),
     "remote-write": RemoteWrite(),
     "write-falls-back-locally": WriteFallsBackLocally(),
 }
