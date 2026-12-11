@@ -117,8 +117,52 @@ class RemoteWrite(Hook):
         return problems
 
 
+class WriteFallsBackLocally(RemoteWrite):
+    """mirrord on Windows doesn't remote file writes yet: a write-capable open of a remote path
+    falls back to the local file system, and the layer logs that it did.
+
+    Seeds the pod as `RemoteWrite` does, and also creates the matching local folder, so the
+    fallback write can succeed. Then checks the write landed locally, not on the pod, and that the
+    layer logged the fallback.
+    """
+
+    def _local_dir(self, ctx: CaseContext) -> Path:
+        # The rooted path resolves on the case directory's drive.
+        return Path(ctx.case_dir.drive + "\\") / "mwst" / ctx.run / "rw" / ctx.slug
+
+    def before(self, ctx: CaseContext):
+        super().before(ctx)
+        self._local_dir(ctx).mkdir(parents=True, exist_ok=True)
+
+    def after(self, ctx: CaseContext) -> list[str]:
+        problems = [n for n in ctx.notes if n.startswith("seeding")]
+        expected = f"written:{ctx.run}"
+        local = self._local_dir(ctx) / "written.txt"
+        seen = local.read_text(encoding="utf-8") if local.exists() else "<no file>"
+        if seen != expected:
+            problems.append(f"the fallback write should land locally at {local}: it holds {seen!r}")
+        d = self._pod_dir(ctx)
+        if (
+            pod_exec(ctx.kubectl, ctx.fixture, ctx.fixture.target_pod, f"test -e {d}/written.txt").returncode
+            == 0
+        ):
+            problems.append(
+                f"the write reached the pod ({d}/written.txt): remote writes now work? update the scenario"
+            )
+        logs = "\n".join(
+            log.read_text(encoding="utf-8", errors="replace") for log in ctx.case_dir.glob("mirrord-layer_*")
+        )
+        if WRITE_FALLBACK_LOG_LINE not in logs:
+            problems.append(f"no layer log says {WRITE_FALLBACK_LOG_LINE!r}")
+        return problems
+
+
+# mirrord/layer-win/src/hooks/files/ops/open.rs:226-229 on origin/main (419d4b2e5), at debug level.
+WRITE_FALLBACK_LOG_LINE = "nt_create_file_hook: write mode not supported presently. falling back to original!"
+
 HOOKS: dict[str, Hook] = {
     "incoming-steal": IncomingTraffic(expect_stolen=True),
     "incoming-mirror": IncomingTraffic(expect_stolen=False),
     "remote-write": RemoteWrite(),
+    "write-falls-back-locally": WriteFallsBackLocally(),
 }

@@ -34,20 +34,20 @@ from .errors import IsolatedLaunchError
 JOB_POLL_INTERVAL_SECONDS = 0.05
 NO_TEMPLATE = None
 DEFAULT_SECURITY = None
-SEM_FAILCRITICALERRORS = 0x0001
-SEM_NOGPFAULTERRORBOX = 0x0002
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+COMMAND_LINE_CHARS = 160
+COMMAND_LINE_TIMEOUT_SECONDS = 30
 
 
 def quiet_error_mode():
     """No error boxes for this process or anything it starts (children inherit the mode)."""
-    win32api.SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)
+    win32api.SetErrorMode(win32con.SEM_FAILCRITICALERRORS | win32con.SEM_NOGPFAULTERRORBOX)
 
 
 def image_name(pid: int) -> str:
     """The image file name of `pid`, or a note saying why it's unknown."""
     kernel32 = ctypes.windll.kernel32
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    inherit_handle = False
+    handle = kernel32.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, inherit_handle, pid)
     if not handle:
         return "<exited>"
     try:
@@ -59,6 +59,37 @@ def image_name(pid: int) -> str:
         return Path(buffer.value).name
     finally:
         kernel32.CloseHandle(handle)
+
+
+def command_lines(pids: list[int]) -> dict[int, str]:
+    """Each process's command line, through CIM (Win32_Process). Empty when it can't be read.
+
+    Only used for leftovers, to say which mirrord.exe (CLI, internal proxy, ...) outlived a case.
+    """
+    if not pids:
+        return {}
+    query = " OR ".join(f"ProcessId={pid}" for pid in pids)
+    script = (
+        f"Get-CimInstance Win32_Process -Filter '{query}' | "
+        'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
+    )
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_LINE_TIMEOUT_SECONDS,
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired:
+        return {}
+    lines = {}
+    for line in result.stdout.splitlines():
+        pid, _, command = line.partition("\t")
+        if pid.strip().isdigit():
+            lines[int(pid)] = command.strip()
+    return lines
 
 
 @dataclass
@@ -213,7 +244,20 @@ class IsolatedProcess:
                 return []
             sleep(JOB_POLL_INTERVAL_SECONDS)
         pids = win32job.QueryInformationJobObject(self._job, win32job.JobObjectBasicProcessIdList)
-        return [f"{image_name(pid)}({pid})" for pid in pids]
+        lines = command_lines(pids)
+        return [
+            f"{image_name(pid)}({pid})" + (f" `{lines[pid][:COMMAND_LINE_CHARS]}`" if lines.get(pid) else "")
+            for pid in pids
+        ]
+
+    def seconds_until_empty(self, limit_seconds: float) -> float | None:
+        """How long until the job's last process exits, or None if some still run after the limit."""
+        start = monotonic()
+        while monotonic() - start < limit_seconds:
+            if not self.counts().active:
+                return monotonic() - start
+            sleep(JOB_POLL_INTERVAL_SECONDS)
+        return None
 
     def terminate_tree(self, exit_code: int = 1):
         win32job.TerminateJobObject(self._job, exit_code)

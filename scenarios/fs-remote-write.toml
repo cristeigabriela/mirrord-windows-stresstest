@@ -1,10 +1,20 @@
 name = "fs-remote-write"
-description = "Write, read back and rename a file in a read_write folder: it must land on the pod and not on this machine."
-paths = ["fs"]
+description = "Write a file under a read_write path: mirrord on Windows doesn't remote writes yet, so it must fall back to the local disk, say so in the layer log, and leave the pod untouched."
+paths = ["fs", "fs-rules"]
 modes = ["cluster"]
-hook = "remote-write"
-command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/rw/{case}", "--run", "{run}", "--expect", "remote", "--write", "--skip-list"]
+# Today's documented behavior, not a bug: a write-capable open of a remote path falls back to the
+# original (local) NtCreateFile, logged at debug as "nt_create_file_hook: write mode not supported
+# presently. falling back to original!" (mirrord/layer-win/src/hooks/files/ops/open.rs:226-229,
+# same in 3.296.0 and on main at 419d4b2e5). The hook checks the local file, the pod and the log.
+# When Windows gains remote writes, this fails on purpose: switch the probe to --write (a full
+# round trip) and the hook to remote-write.
+hook = "write-falls-back-locally"
+command = ["{bin}/fsremote.exe", "--dir", "/mwst/{run}/rw/{case}", "--run", "{run}", "--expect", "remote", "--write-only", "--skip-list"]
 timeout_seconds = 240
+
+# The fallback line is a debug event; the layer's file log is info-only by default.
+[env]
+MIRRORD_LOG = "info,mirrord_layer_win::hooks::files=debug"
 
 [expect]
 stdout = ['^ok fsremote side=remote']

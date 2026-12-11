@@ -9,4 +9,6 @@ max_seconds = 90
 
 [mirrord.feature]
 fs = { mode = "local" }
-network = { incoming = "off", outgoing = { ignore_localhost = true } }
+# Every tick stays on this machine: the scenario is about ticks never stalling, not remote DNS
+# (resolving "localhost" through the pod once took 13 s on a shared cluster).
+network = { incoming = "off", dns = false, outgoing = { ignore_localhost = true } }

@@ -1,4 +1,4 @@
-//! fsremote --dir <path> --run <id> --expect <remote|local|absent> [--write] [--skip-list]
+//! fsremote --dir <path> --run <id> --expect <remote|local|absent> [--write | --write-only] [--skip-list]
 //!
 //! Presses on: mirrord's file routing in cluster mode. `<path>` is a rooted path such as
 //! `/mwst/<id>`: Windows resolves it on the current drive, and mirrord drops the drive and
@@ -13,6 +13,8 @@
 //! - 32 threads x 20 reads in parallel all return the same content
 //! - with `--write`: write `written.txt` = `written:<id>`, read it back, rename it to
 //!   `renamed.txt`, read it again, and leave it for the harness to find
+//! - with `--write-only`: write `written.txt` = `written:<id>` and stop. Where it landed is the
+//!   harness's check (today mirrord on Windows writes locally, so a read-back would miss it)
 //!
 //! With `absent`: opening `marker.txt` and listing `list/` both fail with NotFound. This is how
 //! the harness proves a path that exists only on the pod is unreachable under a local rule.
@@ -25,6 +27,13 @@ use mwst_probes::{fail, ok, setup_error, start};
 
 const READERS: usize = 32;
 const READS_PER_READER: usize = 20;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Write {
+    None,
+    RoundTrip,
+    Only,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Listing {
@@ -108,7 +117,7 @@ fn check_listing(dir: &str) {
     }
 }
 
-fn check_present(dir: &str, run: &str, side: &str, listing: Listing, write: bool) {
+fn check_present(dir: &str, run: &str, side: &str, listing: Listing, write: Write) {
     let marker = join(dir, "marker.txt");
     let content = read_text(&marker);
     let expected = format!("{side}:{run}");
@@ -165,12 +174,14 @@ fn check_present(dir: &str, run: &str, side: &str, listing: Listing, write: bool
         ));
     }
 
-    if write {
-        let written = join(dir, "written.txt");
+    if write == Write::None {
+        return;
+    }
+    let written = join(dir, "written.txt");
+    let payload = format!("written:{run}");
+    fs::write(&written, &payload).unwrap_or_else(|error| fail(format!("write {written}: {error}")));
+    if write == Write::RoundTrip {
         let renamed = join(dir, "renamed.txt");
-        let payload = format!("written:{run}");
-        fs::write(&written, &payload)
-            .unwrap_or_else(|error| fail(format!("write {written}: {error}")));
         let seen = read_text(&written);
         if seen != payload {
             fail(format!(
@@ -193,7 +204,12 @@ fn main() {
     let dir: String = args.required("--dir");
     let run: String = args.required("--run");
     let side_name: String = args.required("--expect");
-    let write = args.flag("--write");
+    let write = match (args.flag("--write"), args.flag("--write-only")) {
+        (false, false) => Write::None,
+        (true, false) => Write::RoundTrip,
+        (false, true) => Write::Only,
+        (true, true) => setup_error("--write and --write-only are exclusive"),
+    };
     let listing = if args.flag("--skip-list") {
         Listing::Skip
     } else {
@@ -202,7 +218,9 @@ fn main() {
     args.finish();
 
     match Side::parse(&side_name) {
-        Side::Absent if write => setup_error("--write is not allowed with --expect absent"),
+        Side::Absent if write != Write::None => {
+            setup_error("--write and --write-only are not allowed with --expect absent")
+        }
         Side::Absent => check_absent(&dir),
         Side::Remote | Side::Local => check_present(&dir, &run, &side_name, listing, write),
     }

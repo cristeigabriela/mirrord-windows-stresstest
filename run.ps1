@@ -73,5 +73,8 @@ if ($OutputDir)  { $arguments += @('--output-dir', $OutputDir) }
 if ($RequireAll) { $arguments += '--require-all' }
 if ($KeepCluster){ $arguments += '--keep-cluster' }
 
+# Continue: with Stop, Windows PowerShell turns the first line the harness writes to stderr
+# (a warning, a traceback) into an error that ends this script and cuts the run short.
+$ErrorActionPreference = 'Continue'
 uv run --project $PSScriptRoot --locked stresstest @arguments
 exit $LASTEXITCODE

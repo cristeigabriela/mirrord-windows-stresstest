@@ -15,3 +15,8 @@ max_seconds = 180
 reason = "with MIRRORD_LOG set, the layer writes its log into every piped child's stderr, and each such child stalls ~30 s in CreateProcess"
 link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
 logs = ["trace"]
+
+# The Start-Process step writes and reads back a file in the case's TEMP folder; keep file access
+# local so cluster mode tests the same thing.
+[mirrord.feature.fs]
+mode = "local"

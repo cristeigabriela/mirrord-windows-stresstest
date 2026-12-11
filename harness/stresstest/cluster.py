@@ -20,6 +20,8 @@ KUBECTL_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 240
 CLEANUP_TIMEOUT_SECONDS = 180
 AGENT_EXIT_TIMEOUT_SECONDS = 180
+# The exit code recorded for a kubectl call the harness ended at its timeout.
+KUBECTL_TIMED_OUT = -1
 POLL_SECONDS = 2
 AUTH_FAILURE_HINTS = ("Unauthorized", "credentials", "token", "gcloud", "auth", "login", "expired")
 
@@ -48,17 +50,24 @@ class Kubectl:
         stdin: str | None = None,
     ) -> subprocess.CompletedProcess:
         command = ["kubectl", "--context", self.context, *args]
-        result = subprocess.run(
-            command,
-            input=stdin,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                command,
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            # A slow API server is a failed call, not a crash of the whole run: callers that pass
+            # check=False (polls, cleanup) carry on, and the rest raise KubectlError below.
+            result = subprocess.CompletedProcess(
+                command, KUBECTL_TIMED_OUT, stdout="", stderr=f"kubectl timed out after {timeout:.0f} s"
+            )
         with self.log.open("a", encoding="utf-8") as log:
             log.write(
                 f"$ kubectl {' '.join(args)}\n[exit {result.returncode}]\n{result.stdout}{result.stderr}\n"

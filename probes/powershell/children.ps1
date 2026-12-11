@@ -10,6 +10,7 @@
 #
 # Run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File children.ps1
 #        [--timeout-ms N] [--tolerate-layer-banner] [--root DIR]
+#        [--steps call,pipeline,start-process,process,job]
 #
 # NOTE: the call operator, the pipeline and Start-Process -Wait block until their child exits,
 # so the harness's timeout bounds those steps; the Process and job steps have their own deadline.
@@ -20,7 +21,6 @@ Set-StrictMode -Version 2
 $Probe = 'powershell-children'
 $ExitCheckFailed = 1
 $ExitSetupError = 2
-$StartProcessExitCode = 6
 $CallExitCode = 5
 # The line mirrord 3.296.0's layer writes to every injected child's stderr, even with no MIRRORD_LOG.
 $LayerBannerLine = '^mirrord-layer initializing file logger for process '
@@ -116,13 +116,15 @@ function Test-Pipeline {
 
 function Test-StartProcess {
     $label = 'Start-Process'
-    # Not -Wait: in Windows PowerShell, a child that exits before the cmdlet opens its handle leaves
-    # a Process object whose ExitCode throws "the process has exited" (seen natively). Holding the
-    # handle right away keeps the exit code readable.
-    $child = Start-Process -FilePath cmd -ArgumentList '/c', "exit $StartProcessExitCode" -NoNewWindow -PassThru
-    $null = $child.Handle
-    if (-not $child.WaitForExit($TimeoutMs)) { throw "Start-Process child still running after $TimeoutMs ms" }
-    Assert-Equal $label 'exit code' $StartProcessExitCode $child.ExitCode
+    # The child proves it ran by writing a file. Its exit code isn't checked: Windows PowerShell's
+    # Start-Process can hand back a Process with no handle when the child exits quickly, and then
+    # ExitCode throws or reads empty, natively too. The call operator step checks exit codes.
+    $marker = Join-Path $env:TEMP "start-process-$PID.txt"
+    Remove-Item -Force $marker -ErrorAction SilentlyContinue
+    Start-Process -FilePath cmd -ArgumentList '/c', "echo started-$PID>`"$marker`"" -NoNewWindow -Wait
+    $seen = if (Test-Path $marker) { (Get-Content -Raw $marker).Trim() } else { '<no file>' }
+    Remove-Item -Force $marker -ErrorAction SilentlyContinue
+    Assert-Equal $label 'child output file' "started-$PID" $seen
 }
 
 function Test-DiagnosticsProcess {

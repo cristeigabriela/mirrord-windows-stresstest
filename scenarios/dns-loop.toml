@@ -1,6 +1,8 @@
 name = "dns-loop"
 description = "2000 resolve-and-free turns through getaddrinfo and GetAddrInfoW: who owns a resolved chain."
 paths = ["dns"]
+# 2000 turns take minutes once each resolve is a round trip to the pod; dns-loop-remote covers that.
+modes = ["trace-only"]
 command = ["{bin}/dnsloop.exe", "--mode", "both", "--host", "localhost", "--turns", "2000"]
 
 [expect]

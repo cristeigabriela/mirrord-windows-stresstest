@@ -16,5 +16,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $arguments = @('compare', $Old, $New)
 if ($Markdown) { $arguments += @('--markdown', $Markdown) }
+# Continue: with Stop, Windows PowerShell turns the first line the harness writes to stderr
+# (a warning, a traceback) into an error that ends this script and cuts the run short.
+$ErrorActionPreference = 'Continue'
 uv run --project $PSScriptRoot --locked stresstest @arguments
 exit $LASTEXITCODE

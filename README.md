@@ -119,7 +119,7 @@ Each scenario also runs once **without mirrord** (`no-mirrord`) when it can. If 
 
 - **Exit code** equals the expected one.
 - **Output** matches the scenario's patterns. Every probe ends with an `ok <probe> ...` line, and prints `FAIL <probe>: ...` when one of its own checks breaks.
-- **Time:** it finishes within the scenario's bound, and a stalled case is ended at its timeout.
+- **Time:** it finishes within the scenario's bound, and a stalled case is ended at its timeout. In cluster mode, a scenario that also runs trace-only gets 90 s more for both, for its agent pod to start.
 - **No panics or fast-fails** (`panicked at`, `0xC0000409`) on stderr or in any layer log.
 - **No crash reports** in the case folder, unless the scenario expects a crash.
 - **No leftover processes:** the whole tree exits within 20 s of the root.
@@ -181,14 +181,17 @@ Probes also print **metrics**, lines like `metric spawn_ms_p95=12`. They land in
 | Child processes | `child-tree`, `short-burst`, `stress-mix`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports`, `spawner-envblock`, `spawner-bigenv`, `outgoing-from-child` |
 | Piped stdio and runtimes | `python-pipes`, `python-pipes-strict`, `python-pool`, `node-tree`, `dotnet-spawn`, `powershell-children`, `powershell-start-job` |
 | File system | `fs-local`, `fs-remote-read`, `fs-remote-list`, `fs-remote-write`, `fs-not-found-rule`, `fs-local-mode` |
-| Network and DNS | `net-local`, `dns-loop`, `outgoing-by-name`, `outgoing-by-ip`, `outgoing-from-child` |
+| Network and DNS | `net-local`, `dns-loop`, `dns-loop-remote`, `outgoing-by-name`, `outgoing-by-ip`, `outgoing-from-child` |
 | Incoming | `incoming-steal`, `incoming-mirror` |
 | Environment and hostname | `env-inherit`, `env-remote`, `hostname-remote`, `spawner-envblock` |
 | Concurrency | `stress-mix`, `thread-churn`, `net-local`, `fs-local`, `fs-remote-read` |
 | Long-running | `long-run` |
 | Error codes and crashes | `last-error`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports` |
 
-The `fs-remote-*`, `fs-not-found-rule`, `fs-local-mode`, `outgoing-*`, `incoming-*`, `env-remote` and `hostname-remote` scenarios need a pod, so they run only in cluster mode. The rest run in both modes. `uv run stresstest list` shows each one's modes.
+> [!NOTE]
+> **Remote file writes aren't supported on Windows yet.** `fs-remote-write` asserts today's behavior: the write falls back to the local disk, the pod stays untouched, and the layer logs `write mode not supported presently. falling back to original!`. When remote writes land, it fails on purpose, and its comment says what to switch.
+
+The `fs-remote-*`, `fs-not-found-rule`, `fs-local-mode`, `outgoing-*`, `incoming-*`, `dns-loop-remote`, `env-remote` and `hostname-remote` scenarios need a pod, so they run only in cluster mode. `dns-loop` runs only trace-only. The rest run in both modes. `uv run stresstest list` shows each one's modes.
 
 ### Known issues
 
@@ -201,6 +204,7 @@ Some scenarios fail on mirrord releases today. Each one carries a `known_issue` 
 | `python-pipes`, `node-tree`, `dotnet-spawn`, `powershell-children` (with `-Logs trace`) | With `MIRRORD_LOG` set, the layer writes its log into every piped child's stderr, and each such child stalls about 30 s in `CreateProcess` |
 | `nonzero-exit-reports` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
 | `fs-remote-list` | Listing a folder that exists only on the pod fails with "The system cannot find the path specified" |
+| `fs-local-mode`, `fs-not-found-rule` (apc, iat) | A `mirrord.exe` outlives the session by more than 20 s |
 | `python-pool` | `Pool.terminate()` ends its workers, and mirrord files a crash report for each one |
 | `crash-propagates` (apc, iat) | A real crash in a child writes no crash report under these two methods |
 

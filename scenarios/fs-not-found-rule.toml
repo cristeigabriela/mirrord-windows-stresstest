@@ -13,3 +13,7 @@ max_seconds = 150
 mode = "localwithoverrides"
 read_only = ["^/mwst/{run}(/|$)"]
 not_found = ["^/mwst/{run}/ro(/|$)"]
+
+[[known_issue]]
+reason = "under apc and iat, a mirrord.exe outlives the session by more than 20 s after the probe's not-found opens (seen in CI, cluster mode)"
+methods = ["apc", "iat"]

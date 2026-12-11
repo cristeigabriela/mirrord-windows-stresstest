@@ -1,0 +1,10 @@
+name = "dns-loop-remote"
+description = "200 resolve-and-free turns of the pod's service name through getaddrinfo and GetAddrInfoW, each answered by the cluster."
+paths = ["dns"]
+modes = ["cluster"]
+command = ["{bin}/dnsloop.exe", "--mode", "both", "--host", "{service}", "--turns", "200"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok dnsloop turns=200\s*$']
+max_seconds = 150

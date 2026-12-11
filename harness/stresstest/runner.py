@@ -19,6 +19,11 @@ from .report import Reporter
 from .scenarios import ANY, FATAL_MARKERS, Mode, Scenario, deep_merge, expand, expand_tree
 
 NO_PROXY_ADDRESS = "127.0.0.1:1"
+AGENT_STARTUP_TIMEOUT_SECONDS = 180
+# Scenarios that also run trace-only have bounds tuned with no agent. In cluster mode each one also
+# waits for its agent pod to start (seconds on kind, up to a minute on a shared cluster).
+CLUSTER_TIME_ALLOWANCE_SECONDS = 90
+LEFTOVER_FOLLOW_SECONDS = 60
 METRIC_LINE = re.compile(r"^metric ([A-Za-z0-9_]+)=(-?\d+)\s*$", re.MULTILINE)
 VERSION = re.compile(r"\b(\d+\.\d+\.\d+)\b")
 VERSION_TIMEOUT_SECONDS = 60
@@ -151,6 +156,9 @@ def mirrord_config(settings: Settings, scenario: Scenario, mode: Mode, run: str,
                 "target": {"path": f"pod/{fixture.target_pod}", "namespace": fixture.namespace},
                 "agent": {
                     "namespace": fixture.namespace,
+                    # A first pull of the agent image on a busy cluster can take longer than the
+                    # 60 s default; a slow start isn't what the suite measures.
+                    "startup_timeout": AGENT_STARTUP_TIMEOUT_SECONDS,
                     "labels": {cluster.RUN_LABEL: run, "app.kubernetes.io/managed-by": "mwst"},
                     # mirrord's own defaults, written out so every object this run creates states them.
                     "resources": {
@@ -260,6 +268,11 @@ def run_case(
         hook.before(ctx)
 
     stdout_path, stderr_path = case_dir / "stdout.txt", case_dir / "stderr.txt"
+    allowance = (
+        CLUSTER_TIME_ALLOWANCE_SECONDS if mode == Mode.CLUSTER and Mode.TRACE_ONLY in scenario.modes else 0
+    )
+    timeout_seconds = scenario.timeout_seconds + allowance
+    max_seconds = scenario.expect.max_seconds + allowance
     app = Path(command[-len(scenario.command)])
     if app.is_absolute() and not app.exists():
         # A missing probe is a broken setup, not a mirrord result; say so and keep the run going.
@@ -279,13 +292,21 @@ def run_case(
     with IsolatedProcess(command, env, case_dir, stdout_path, stderr_path) as proc:
         if hook:
             hook.during(ctx, stdout_path)
-        exit_code = proc.wait(scenario.timeout_seconds)
+        exit_code = proc.wait(timeout_seconds)
         if exit_code is None:
-            problems.append(f"stalled: still running after {scenario.timeout_seconds:.0f} s, tree ended")
+            problems.append(f"stalled: still running after {timeout_seconds:.0f} s, tree ended")
             proc.terminate_tree()
             proc.wait(10)
         elapsed_ms = proc.elapsed_ms()
         leftovers = proc.wait_for_tree(scenario.expect.leftover_grace_seconds)
+        if leftovers:
+            # Lingering or stuck? The answer goes in the problem text; the case fails either way.
+            later = proc.seconds_until_empty(LEFTOVER_FOLLOW_SECONDS)
+            leftovers.append(
+                f"(they exited {later:.0f} s later)"
+                if later is not None
+                else f"(still running {LEFTOVER_FOLLOW_SECONDS} s later; ended by the job)"
+            )
         processes = proc.counts().total
     if hook:
         hook.stop(ctx)
@@ -300,8 +321,8 @@ def run_case(
         )
     problems += check_output(scenario, stdout, stderr, layer_logs)
     problems += [f"probe: {line}" for line in fail_lines(stdout, stderr)]
-    if elapsed_ms > scenario.expect.max_seconds * 1000:
-        problems.append(f"took {elapsed_ms / 1000:.1f} s, bound {scenario.expect.max_seconds:.0f} s")
+    if elapsed_ms > max_seconds * 1000:
+        problems.append(f"took {elapsed_ms / 1000:.1f} s, bound {max_seconds:.0f} s")
     if leftovers:
         problems.append(
             f"still running {scenario.expect.leftover_grace_seconds:.0f} s after the root exited: {', '.join(leftovers)}"
