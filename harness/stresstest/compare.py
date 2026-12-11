@@ -15,6 +15,10 @@ SLOWER_MIN_DELTA_MS = 1000
 METRIC_RATIO = 1.5
 METRIC_MIN_DELTA = 50
 TIMING_METRIC = re.compile(r"_(ms|us)(_|$)")
+# Layer log growth: log spam shows as a case whose logs at least double and grow by 64 KiB.
+LOG_BYTES_METRIC = "layer_log_bytes"
+LOG_BYTES_RATIO = 2.0
+LOG_BYTES_MIN_DELTA = 64 * 1024
 FAILING = ("fail",)
 PASSING = ("pass", "known-issue-passed")
 
@@ -67,7 +71,16 @@ def compare(old: dict, new: dict) -> list[Change]:
                 changes.append(Change("faster", case_id, f"{old_ms} ms -> {new_ms} ms"))
             for name, new_value in sorted(n.get("metrics", {}).items()):
                 old_value = o.get("metrics", {}).get(name)
-                if old_value is None or not TIMING_METRIC.search(name):
+                if old_value is None:
+                    continue
+                if name == LOG_BYTES_METRIC:
+                    if (
+                        new_value > max(old_value, 1) * LOG_BYTES_RATIO
+                        and new_value - old_value > LOG_BYTES_MIN_DELTA
+                    ):
+                        changes.append(Change("metric up", case_id, f"{name}: {old_value} -> {new_value}"))
+                    continue
+                if not TIMING_METRIC.search(name):
                     continue
                 if new_value > max(old_value, 1) * METRIC_RATIO and new_value - old_value > METRIC_MIN_DELTA:
                     changes.append(Change("metric up", case_id, f"{name}: {old_value} -> {new_value}"))

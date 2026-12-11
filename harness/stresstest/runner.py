@@ -78,6 +78,7 @@ class Settings:
     require_all: bool
     keep_cluster: bool
     deadline_seconds: int
+    tiers: list[str] = field(default_factory=lambda: ["core"])
 
 
 def mirrord_version(mirrord: Path, scratch: Path) -> str:
@@ -126,6 +127,7 @@ def find_tools(repo: Path) -> dict[str, str]:
         "python": str(Path(getattr(sys, "_base_executable", sys.executable))),
         "powershell": str(windows / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"),
         "node": node or "",
+        "app_exe": str(repo / "bin" / "shop-api" / "shop-api.exe"),
     }
     return tools
 
@@ -136,6 +138,8 @@ def tool_available(tool: str, tools: dict[str, str], repo: Path) -> bool:
             return bool(tools["node"])
         case "dotnet-spawn":
             return (repo / "bin" / "Spawn.exe").exists()
+        case "dotnet-app":
+            return (repo / "bin" / "shop-api" / "shop-api.exe").exists()
         case "powershell":
             return Path(tools["powershell"]).exists()
         case _:
@@ -219,6 +223,8 @@ def run_case(
         "case": slug,
         "marker": f"mwst-{run}-{scenario.name}-{slug}",
     }
+    if fixture and getattr(fixture, "app", None):
+        values |= {"shop_pod": fixture.app.shop_pod, "shop_ip": fixture.app.shop_ip}
     if fixture:
         values |= {
             "namespace": fixture.namespace,
@@ -339,12 +345,23 @@ def run_case(
         and crash_reports != scenario.expect.crash_reports
     ):
         problems.append(f"{crash_reports} crash report(s), expected {scenario.expect.crash_reports}")
+    log_bytes = sum(log_file.stat().st_size for log_file in layer_logs)
+    if (
+        with_mirrord
+        and scenario.expect.layer_log_max_bytes
+        and log_bytes > scenario.expect.layer_log_max_bytes
+    ):
+        problems.append(
+            f"layer logs hold {log_bytes} bytes, bound {scenario.expect.layer_log_max_bytes} (log spam?)"
+        )
     if with_mirrord and not any(log_file.stat().st_size for log_file in layer_logs):
         problems.append("no layer log written (the layer never loaded?)")
     if hook:
         problems += hook.after(ctx)
 
     metrics = {name: int(value) for name, value in METRIC_LINE.findall(stdout)}
+    if with_mirrord:
+        metrics["layer_log_bytes"] = log_bytes
     status = Status.FAIL if problems else Status.PASS
     known = (
         next((k for k in scenario.known_issues if k.applies(mode, method, log)), None)
@@ -419,7 +436,11 @@ def run_suite(settings: Settings, scenarios: list[Scenario]) -> int:
     reporter.header()
 
     selected = [
-        s for s in scenarios if (not settings.only or s.name in settings.only) and s.name not in settings.skip
+        s
+        for s in scenarios
+        if (not settings.only or s.name in settings.only)
+        and s.name not in settings.skip
+        and (s.tier in settings.tiers or s.name in settings.only)
     ]
     kubectl = fixture = None
     try:
@@ -432,6 +453,11 @@ def run_suite(settings: Settings, scenarios: list[Scenario]) -> int:
                 kubectl, settings.repo, run, cluster.NAMESPACE, settings.deadline_seconds
             )
             summary["cluster"]["fixture"] = {"target": fixture.target_pod, "service": fixture.service}
+            if any(s.tier == "app" and Mode.CLUSTER in s.modes for s in selected):
+                reporter.note(f"cluster: creating the app tier's backends for run {run}")
+                fixture.app = cluster.create_app_fixture(
+                    kubectl, settings.repo, run, cluster.NAMESPACE, settings.deadline_seconds
+                )
 
         for scenario in selected:
             missing = [t for t in scenario.requires if not tool_available(t, tools, settings.repo)]

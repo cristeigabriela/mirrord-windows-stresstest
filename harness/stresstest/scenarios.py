@@ -59,6 +59,8 @@ class Expect:
     stderr_absent: tuple[str, ...] = ()
     max_seconds: float = 60.0
     crash_reports: int = 0
+    # Total bytes the case's layer logs may hold; 0 means no bound. For log-growth checks.
+    layer_log_max_bytes: int = 0
     # Seconds the tree gets to exit after the root did. Anything alive after that is a leftover.
     leftover_grace_seconds: float = 20.0
 
@@ -77,6 +79,10 @@ class Scenario:
     env: dict[str, str] = field(default_factory=dict)
     mirrord: dict = field(default_factory=dict)
     hook: str = ""
+    # `core` runs by default; `app` (real backends, slower) runs only with --tier app or all.
+    tier: str = "core"
+    # Benchmarks report metrics for comparison; only "it ran" decides pass or fail.
+    benchmark: bool = False
     baseline: bool = True
     known_issues: tuple[KnownIssue, ...] = ()
     source: Path = Path()
@@ -119,6 +125,7 @@ def load_scenario(path: Path) -> Scenario:
         stderr_absent=_tuple(raw_expect.get("stderr_absent"), path, "expect.stderr_absent"),
         max_seconds=float(raw_expect.get("max_seconds", 60)),
         crash_reports=raw_expect.get("crash_reports", 0),
+        layer_log_max_bytes=int(raw_expect.get("layer_log_max_bytes", 0)),
         leftover_grace_seconds=float(raw_expect.get("leftover_grace_seconds", 20)),
     )
 
@@ -149,6 +156,8 @@ def load_scenario(path: Path) -> Scenario:
         env={str(k): str(v) for k, v in data.get("env", {}).items()},
         mirrord=data.get("mirrord", {}),
         hook=data.get("hook", ""),
+        tier=data.get("tier", "core"),
+        benchmark=bool(data.get("benchmark", False)),
         # A scenario that needs the pod can't pass without mirrord, so it has no baseline.
         baseline=data.get("baseline", Mode.TRACE_ONLY in modes),
         known_issues=tuple(known),

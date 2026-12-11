@@ -26,6 +26,9 @@ param(
     [string[]] $Only = @(),
     [string[]] $Skip = @(),
     [int]      $Repeat = 1,
+    # core: the default scenarios. app: only the real-app tier (Redis, Postgres, Firestore emulator). all: both.
+    [ValidateSet('core', 'app', 'all')]
+    [string]   $Tier = 'core',
     [string]   $Label = '',
     [string]   $OutputDir = '',
     # A missing tool (node, PowerShell, csc) fails the run instead of skipping its scenarios.
@@ -52,7 +55,7 @@ if (-not $Mirrord) {
 # Comma-separated values arrive as one string when the script is called from another shell.
 function Split-List([string[]] $Values) { @($Values | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
 
-$arguments = @('run', '--mirrord', $Mirrord, '--mode', $Mode, '--repeat', $Repeat)
+$arguments = @('run', '--mirrord', $Mirrord, '--mode', $Mode, '--repeat', $Repeat, '--tier', $Tier)
 $arguments += @('--methods') + (Split-List $Methods)
 $arguments += @('--logs') + (Split-List $Logs)
 if ($Context) {

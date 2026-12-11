@@ -15,7 +15,8 @@ from .errors import ClusterAuthError, ClusterLeftoversError, KubectlError
 NAMESPACE = "gabriela-debug"
 RUN_LABEL = "mwst-run"
 MANAGED_BY = "app.kubernetes.io/managed-by=mwst"
-KINDS = "pods,jobs,services,configmaps"
+# Everything a fixture may create; cleanup deletes all of it by label.
+KINDS = "pods,jobs,services,configmaps,secrets,deployments,statefulsets"
 KUBECTL_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 240
 CLEANUP_TIMEOUT_SECONDS = 180
@@ -35,6 +36,8 @@ class Fixture:
     service: str
     service_fqdn: str
     target_ip: str
+    # Set when the app tier runs (k8s/app-fixture.yaml).
+    app: "AppFixture | None" = None
 
 
 class Kubectl:
@@ -130,6 +133,43 @@ def create_fixture(kubectl: Kubectl, repo: Path, run: str, namespace: str, deadl
         service_fqdn=f"{service}.{namespace}.svc.cluster.local",
         target_ip=ip,
     )
+
+
+APP_TIER_LABEL = "mwst-tier=app"
+APP_READY_TIMEOUT_SECONDS = 420
+
+
+@dataclass
+class AppFixture:
+    shop_pod: str
+    shop_ip: str
+
+
+def create_app_fixture(
+    kubectl: Kubectl, repo: Path, run: str, namespace: str, deadline_seconds: int
+) -> AppFixture:
+    """The app tier's backends and target (k8s/app-fixture.yaml), labeled like the core fixture."""
+    text = (repo / "k8s" / "app-fixture.yaml").read_text(encoding="utf-8")
+    manifest = (
+        text.replace("{run}", run)
+        .replace("{namespace}", namespace)
+        .replace("{deadline_seconds}", str(deadline_seconds))
+    )
+    kubectl("apply", "-f", "-", stdin=manifest)
+    kubectl(
+        "wait",
+        "-n",
+        namespace,
+        "--for=condition=Ready",
+        "pod",
+        "-l",
+        f"{RUN_LABEL}={run},{APP_TIER_LABEL}",
+        f"--timeout={APP_READY_TIMEOUT_SECONDS}s",
+        timeout=APP_READY_TIMEOUT_SECONDS + 30,
+    )
+    shop = f"mwst-{run}-shop"
+    ip = kubectl("get", "pod", shop, "-n", namespace, "-o", "jsonpath={.status.podIP}").stdout.strip()
+    return AppFixture(shop_pod=shop, shop_ip=ip)
 
 
 def pod_exec(

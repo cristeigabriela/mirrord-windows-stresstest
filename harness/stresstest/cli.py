@@ -102,6 +102,7 @@ def cmd_run(args) -> int:
         context=context,
         require_all=args.require_all,
         keep_cluster=args.keep_cluster,
+        tiers=["core", "app"] if args.tier == "all" else [args.tier],
         deadline_seconds=args.deadline_seconds,
     )
     scenarios = load_scenarios(REPO / "scenarios")
@@ -169,6 +170,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--only", nargs="+", help="scenario names to run")
     run.add_argument("--skip", nargs="+", help="scenario names to leave out")
     run.add_argument("--repeat", type=int, default=1, help="run each case this many times")
+    run.add_argument(
+        "--tier",
+        choices=["core", "app", "all"],
+        default="core",
+        help="core: the default scenarios; app: only the real-app tier (needs its backends); all: both",
+    )
     run.add_argument("--label", default="", help="name for this run in reports (default: the mirrord folder)")
     run.add_argument("--output-dir", type=Path, help="parent folder for run output (default: ./runs)")
     run.add_argument(
