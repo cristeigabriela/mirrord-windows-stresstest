@@ -1,0 +1,13 @@
+name = "http-burst"
+description = ".NET HttpClient: 100 rounds of 100 parallel GETs to the pod's service by DNS name, each a fresh resolve and connect; every answer 200."
+paths = ["network", "dns", "concurrency", "runtimes"]
+# Cluster only: with no pod, the GETs would need a server on this machine, and 10,000 of them leave
+# that many local ports in TIME_WAIT (back-to-back runs then fail with WSAEADDRINUSE, mirrord or not).
+modes = ["cluster"]
+requires = ["dotnet-burst"]
+command = ["{bin}/HttpBurst.exe", "--url", "http://{service}:18080/", "--expect", "pod:{run}", "--rounds", "100", "--parallel", "100"]
+timeout_seconds = 600
+
+[expect]
+stdout = ['^ok http-burst']
+max_seconds = 420

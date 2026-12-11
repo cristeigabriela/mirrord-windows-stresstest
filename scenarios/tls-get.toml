@@ -1,0 +1,10 @@
+name = "tls-get"
+description = "An HTTPS GET from .NET Framework: SChannel's handshake inside a hooked process, then HttpClient; the status must come back."
+paths = ["network", "dns", "tls", "runtimes"]
+requires = ["dotnet-tls"]
+# A public HTTPS site: the handshake is the point, and in cluster mode the pod reaches it too.
+command = ["{bin}/TlsGet.exe", "--url", "https://example.com/"]
+
+[expect]
+stdout = ['^ok tls-get']
+max_seconds = 90

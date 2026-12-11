@@ -1,0 +1,13 @@
+name = "tls-get-api"
+description = "An HTTPS GET to the cluster's API server by its in-cluster name, through the pod: a TLS handshake with no internet involved."
+paths = ["network", "dns", "tls", "runtimes"]
+modes = ["cluster"]
+requires = ["dotnet-tls"]
+# The API server's certificate is the cluster's own (--insecure), and /version may answer 401 or
+# 403 without credentials, which still means a full handshake.
+command = ["{bin}/TlsGet.exe", "--url", "https://kubernetes.default.svc.cluster.local/version", "--insecure", "--accept", "200-399,401,403"]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok tls-get']
+max_seconds = 150

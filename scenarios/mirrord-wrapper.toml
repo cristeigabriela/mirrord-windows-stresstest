@@ -1,0 +1,21 @@
+name = "mirrord-wrapper"
+description = "A Node tool wraps `mirrord exec` around an npm-shaped tree (cmd, then a node server) with inherited stdio, then kills only mirrord: the whole tree must end."
+paths = ["children", "runtimes", "lifecycle"]
+requires = ["node"]
+# The wrapper starts mirrord itself, with the case's config and injection method.
+launches_mirrord = true
+baseline = false
+command = [
+  "{node}", "{probes}/node/wrapper.js", "--mirrord", "{mirrord}", "--config", "{mirrord_config}",
+  "--injection-method", "{method}", "--root", "{root}",
+]
+timeout_seconds = 240
+
+[expect]
+stdout = ['^ok node-wrapper ']
+max_seconds = 150
+
+# The server reads its script and writes under the case folder, and listens on loopback.
+[mirrord.feature]
+fs = { mode = "local" }
+network = { incoming = "off", outgoing = { ignore_localhost = true } }

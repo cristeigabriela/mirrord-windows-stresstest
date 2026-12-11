@@ -138,6 +138,10 @@ def tool_available(tool: str, tools: dict[str, str], repo: Path) -> bool:
             return bool(tools["node"])
         case "dotnet-spawn":
             return (repo / "bin" / "Spawn.exe").exists()
+        case "dotnet-burst":
+            return (repo / "bin" / "HttpBurst.exe").exists()
+        case "dotnet-tls":
+            return (repo / "bin" / "TlsGet.exe").exists()
         case "dotnet-app":
             return (repo / "bin" / "shop-api" / "shop-api.exe").exists()
         case "powershell":
@@ -232,11 +236,16 @@ def run_case(
             "pod_ip": fixture.target_ip,
             "service": fixture.service_fqdn,
         }
+    values |= {
+        "mirrord": str(settings.mirrord),
+        "mirrord_config": str(case_dir / "mirrord.json"),
+        "method": method,
+    }
     command = [expand(part, values) for part in scenario.command]
     env = base_env(case_dir / "tmp") | {k: expand(v, values) for k, v in scenario.env.items()}
     with_mirrord = mode != "no-mirrord"
     if with_mirrord:
-        config_path = case_dir / "mirrord.json"
+        config_path = Path(values["mirrord_config"])
         config = mirrord_config(settings, scenario, Mode(mode), run, fixture, values)
         config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
         env |= {
@@ -252,16 +261,17 @@ def run_case(
             env |= {"MIRRORD_TEST_INTPROXY_ADDR": NO_PROXY_ADDRESS, "MIRRORD_LAYER_TRACE_ONLY": "true"}
         if log == "trace":
             env |= {"MIRRORD_LOG": "mirrord=trace", "RUST_BACKTRACE": "1"}
-        command = [
-            str(settings.mirrord),
-            "exec",
-            "-f",
-            str(config_path),
-            "--injection-method",
-            method,
-            "--",
-            *command,
-        ]
+        if not scenario.launches_mirrord:
+            command = [
+                str(settings.mirrord),
+                "exec",
+                "-f",
+                str(config_path),
+                "--injection-method",
+                method,
+                "--",
+                *command,
+            ]
     (case_dir / "command.txt").write_text(" ".join(command), encoding="utf-8")
 
     hook = HOOKS.get(scenario.hook) if with_mirrord else None

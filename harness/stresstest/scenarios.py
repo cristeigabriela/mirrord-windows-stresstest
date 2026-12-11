@@ -83,6 +83,9 @@ class Scenario:
     tier: str = "core"
     # Benchmarks report metrics for comparison; only "it ran" decides pass or fail.
     benchmark: bool = False
+    # True when the command starts mirrord itself (a tool that wraps `mirrord exec`): the harness
+    # then runs it as is, and passes {mirrord}, {mirrord_config} and {method} for it to use.
+    launches_mirrord: bool = False
     baseline: bool = True
     known_issues: tuple[KnownIssue, ...] = ()
     source: Path = Path()
@@ -158,6 +161,7 @@ def load_scenario(path: Path) -> Scenario:
         hook=data.get("hook", ""),
         tier=data.get("tier", "core"),
         benchmark=bool(data.get("benchmark", False)),
+        launches_mirrord=bool(data.get("launches_mirrord", False)),
         # A scenario that needs the pod can't pass without mirrord, so it has no baseline.
         baseline=data.get("baseline", Mode.TRACE_ONLY in modes),
         known_issues=tuple(known),
