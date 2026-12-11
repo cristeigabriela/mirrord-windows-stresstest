@@ -14,5 +14,5 @@ outgoing = { ignore_localhost = true }
 
 [[known_issue]]
 reason = "with MIRRORD_LOG set, the layer writes its log into every piped child's stderr, and each such child stalls ~30 s in CreateProcess"
-link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
+link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/open/windows-stderr-pipe-stall"
 logs = ["trace"]

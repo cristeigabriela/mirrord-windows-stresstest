@@ -10,5 +10,5 @@ max_seconds = 120
 
 [[known_issue]]
 reason = "with MIRRORD_LOG set, every child started with piped stderr stalls ~30 s in CreateProcess (the layer writes into the pipe from DllMain)"
-link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
+link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/open/windows-stderr-pipe-stall"
 logs = ["trace"]

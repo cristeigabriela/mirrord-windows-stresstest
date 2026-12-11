@@ -4,7 +4,10 @@
     the in-box csc.exe (no .NET SDK needed).
 #>
 [CmdletBinding()]
-param()
+param(
+    # Also publish the app tier's .NET 10 web API into .\bin\shop-api (needs the .NET 10 SDK).
+    [switch] $App
+)
 
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot 'bin'
@@ -36,6 +39,11 @@ if (Test-Path $csc) {
     }
 } else {
     Write-Warning "csc.exe not found at $csc; the .NET probes' scenarios will be skipped"
+}
+
+if ($App) {
+    dotnet publish (Join-Path $PSScriptRoot 'apps\shop-api\shop-api.csproj') -c Release -o (Join-Path $bin 'shop-api')
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 }
 
 Write-Host "probes built into $bin"

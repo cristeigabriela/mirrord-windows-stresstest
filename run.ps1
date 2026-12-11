@@ -44,8 +44,9 @@ $ErrorActionPreference = 'Stop'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     throw 'uv is required: https://docs.astral.sh/uv/getting-started/installation/'
 }
-if ($Build -or -not (Test-Path (Join-Path $PSScriptRoot 'bin\tree.exe'))) {
-    & (Join-Path $PSScriptRoot 'build.ps1')
+$needApp = ($Tier -ne 'core') -and -not (Test-Path (Join-Path $PSScriptRoot 'bin\shop-api\shop-api.exe'))
+if ($Build -or $needApp -or -not (Test-Path (Join-Path $PSScriptRoot 'bin\tree.exe'))) {
+    & (Join-Path $PSScriptRoot 'build.ps1') -App:($Tier -ne 'core')
 }
 if (-not $Mirrord) {
     if (-not $Version) { throw 'pass -Mirrord <path to mirrord.exe> or -Version <release|latest>' }

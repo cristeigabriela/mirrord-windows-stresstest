@@ -71,6 +71,19 @@ With a cluster, the suite runs both modes: trace-only, then **cluster mode**, wh
 
 This needs WSL2, and downloads about 500 MB the first time. It's the same script the CI's cluster tier runs. The cluster gets its own kubeconfig (`k8s\.kind\kubeconfig`), so yours stays untouched.
 
+### The real-app tier
+
+```powershell
+.\run.ps1 -Version latest -Cluster current -Tier app
+```
+
+**An opt-in tier that runs a real .NET 10 web API under mirrord** against Redis, Postgres and a Firestore emulator in the cluster. A driver script starts the app, calls every endpoint, and checks each answer. It covers the cache, orders, documents, a mixed load burst, a token file at a Linux path, and a stolen request.
+
+- **Needs** the .NET 10 SDK to build (`build.ps1 -App`, run for you) and runtime to run, plus a cluster.
+- **Deploys** `k8s\app-fixture.yaml` next to the core fixture, with the same labels, limits and deadlines. Its pods ask for about 350 MiB in all, and are limited to about 700 MiB.
+- **The documents pod downloads** a pinned, hash-checked Firestore emulator jar (72 MB) from `dl.google.com`, so the cluster needs that egress.
+- **Not in the default run or CI's daily run:** see [CI](#ci).
+
 ### Useful options
 
 | Option | What it does |
@@ -84,6 +97,7 @@ This needs WSL2, and downloads about 500 MB the first time. It's the same script
 | `-Label my-fix` | Names the run in reports and in its folder name |
 | `-RequireAll` | A missing tool (Node, csc) fails the run instead of skipping scenarios |
 | `-KeepCluster` | Leaves the fixture in place for debugging; `.\cleanup.ps1` removes it |
+| `-Tier app` | Runs the real-app tier instead (see above); `-Tier all` runs both |
 
 > [!NOTE]
 > **Nothing takes focus.** Every process tree starts on an inactive desktop, inside a job object that ends the whole tree when the case ends. A crash never shows a dialog: Windows' error boxes are off, and `CI=true` keeps mirrord's own crash dialog closed.
@@ -179,14 +193,17 @@ Probes also print **metrics**, lines like `metric spawn_ms_p95=12`. They land in
 | Path | Scenarios |
 |---|---|
 | Injection and startup | `smoke-cmd`, `child-tree`, `suspended-child`, every other scenario under all three methods |
-| Child processes | `child-tree`, `short-burst`, `stress-mix`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports`, `spawner-envblock`, `spawner-bigenv`, `outgoing-from-child` |
+| Child processes | `child-tree`, `short-burst`, `stress-mix`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports`, `spawner-envblock`, `spawner-bigenv`, `outgoing-from-child`, `continuity`, `surrogate`, `surrogate-remote`, `spawnloop`, `spawnloop-connect`, `suspendpid`, `mirrord-wrapper` |
 | Piped stdio and runtimes | `python-pipes`, `python-pipes-strict`, `python-pool`, `node-tree`, `dotnet-spawn`, `powershell-children`, `powershell-start-job` |
-| File system | `fs-local`, `fs-remote-read`, `fs-remote-list`, `fs-remote-write`, `fs-not-found-rule`, `fs-local-mode` |
-| Network and DNS | `net-local`, `dns-loop`, `dns-loop-remote`, `outgoing-by-name`, `outgoing-by-ip`, `outgoing-from-child` |
+| File system | `fs-local`, `fs-remote-read`, `fs-remote-list`, `fs-remote-write`, `fs-not-found-rule`, `fs-local-mode`, `fspaths-remote`, `fspaths-absent`, `fspaths-other-drive` |
+| Network and DNS | `net-local`, `dns-loop`, `dns-loop-remote`, `outgoing-by-name`, `outgoing-by-ip`, `outgoing-from-child`, `nbconnect`, `iocp`, `hotpaths`, `http-burst` |
+| TLS | `tls-get`, `tls-get-api` |
 | Incoming | `incoming-steal`, `incoming-mirror` |
 | Environment and hostname | `env-inherit`, `env-remote`, `hostname-remote`, `spawner-envblock` |
 | Concurrency | `stress-mix`, `thread-churn`, `net-local`, `fs-local`, `fs-remote-read` |
-| Long-running | `long-run` |
+| Long-running | `long-run`, `spawnloop-connect` |
+| Benchmarks (numbers only, never pass or fail) | `envscale`, `hookbench` |
+| Real app (`-Tier app`) | `app-shop`, `app-shop-steal`, `app-shop-file-exists` |
 | Error codes and crashes | `last-error`, `exit-codes`, `crash-propagates`, `nonzero-exit-reports` |
 
 > [!NOTE]
@@ -205,6 +222,7 @@ Some scenarios fail on mirrord releases today. Each one carries a `known_issue` 
 | `python-pipes`, `node-tree`, `dotnet-spawn`, `powershell-children` (with `-Logs trace`) | With `MIRRORD_LOG` set, the layer writes its log into every piped child's stderr, and each such child stalls about 30 s in `CreateProcess` |
 | `nonzero-exit-reports` (apc, iat) | Children that exit normally with a non-zero code are reported as "terminated unexpectedly", one crash report each |
 | `fs-remote-list` | Listing a folder that exists only on the pod fails with "The system cannot find the path specified" |
+| `app-shop-file-exists` | .NET `File.Exists` on a file that exists only on the pod returns false, though reading the same file works |
 | `fs-local-mode`, `fs-not-found-rule` (apc, iat) | An app that exits before its layer connects leaves the internal proxy (`mirrord.exe intproxy`) running about 60 s, until "waiting for the first layer connection timed out" |
 | `python-pool` | `Pool.terminate()` ends its workers, and mirrord files a crash report for each one |
 | `crash-propagates` (apc, iat) | A real crash in a child writes no crash report under these two methods |

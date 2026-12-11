@@ -10,4 +10,4 @@ max_seconds = 120
 
 [[known_issue]]
 reason = "the layer writes an 'initializing file logger' line to every injected child's stderr"
-link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/windows-stderr-pipe-stall"
+link = "https://github.com/cristeigabriela/mirrord-repros/tree/main/open/windows-stderr-pipe-stall"
